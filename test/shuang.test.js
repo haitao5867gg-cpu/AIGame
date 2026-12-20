@@ -234,6 +234,18 @@ test('灾变时间表跟着章节走：新的一章让下一个节点提前降�
   assert.equal(shuang.doomDone(sh, 8), 1);
 });
 
+test('插图省着画：大场面和单数集才画', () => {
+  const sc = { draw: true, place: 'x' };
+  assert.equal(shuang.sceneForTurn(sc, { thrill: 2 }, 3).draw, true);
+  assert.equal(shuang.sceneForTurn(sc, { thrill: 2 }, 4).draw, false);
+  assert.equal(shuang.sceneForTurn(sc, { thrill: 3 }, 4).draw, true);
+  assert.equal(shuang.sceneForTurn(sc, { thrill: 1, level_up: true }, 4).draw, true);
+  assert.equal(shuang.sceneForTurn(sc, { enemy_hits: [{ name: 'a', how: '清算' }] }, 4).draw, true);
+  assert.equal(shuang.sceneForTurn({ draw: false }, { thrill: 3 }, 3).draw, false);
+  assert.equal(sc.draw, true); // 不改入参
+  assert.equal(shuang.sceneForTurn(null, {}, 2), null);
+});
+
 test('换章时跳到下一个灾变节点（已改为上面的做法）', () => {
   const sh = fresh();
   const b = shuang.directorBrief({ shuang: sh, turn: 7, clock: { day: 2 } }, { nextTurn: 8, chapterTurn: 1, action: '出门' });

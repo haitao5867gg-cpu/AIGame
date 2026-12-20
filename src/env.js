@@ -19,6 +19,7 @@ const DEFAULTS = Object.freeze({
   NARRATIVE_STYLE: 'v3',   // v3（默认）：隐藏大纲 + 写正文与记账分两步；v1 / v2：改版前的单次回合调用
   STORY_HISTORY_BUDGET: '30000', // v3：本世前文按原文给模型的字符预算，超出的更早部分用章摘要
   STORY_MODEL: '',          // v3 写正文的模型；空 = LLM_MODEL_WORLD
+  SHUANG_HISTORY_BUDGET: '12000', // 爽剧模式前情按原文给的字数（约最近十集），更早的用章摘要。省 token：长局后期每集从 3.8 万降到约 2.4 万
   SHUANG_PLAN: '0',          // 爽剧模式：写正文前先让快速模型出一个分镜（1 开 / 0 关）。实验开关。
   SHUANG_TEMPERATURE: '',    // 爽剧模式写正文的温度；空 = 用网关默认。实验开关。
   SHUANG_WRITING: 'fast',   // 爽剧模式写正文的模式：fast（默认，不思考、出字快）/ fine / deep
@@ -92,7 +93,7 @@ const NUMERIC_KEYS = Object.freeze([
   'IMAGE_MAX_PER_WORLD', 'IMAGE_CONCURRENCY', 'IMAGE_SCENE_DAILY_PER_PLAYER', 'IMAGE_LOCAL_MIN_FREE_MB',
   'CLOUDFLARE_DAILY_NEURONS', 'CLOUDFLARE_RESERVE_FROM',
   'TTS_PLAYER_DAILY_CHARS', 'TTS_CACHE_MAX_MB', 'TTS_MONTHLY_CHARS', 'TTS_MONTHLY_STOP_AT',
-  'STORY_HISTORY_BUDGET', 'ADULT_LLM_DAILY_TOKEN_LIMIT', 'ADULT_LLM_PLAYER_DAILY_TOKEN_LIMIT',
+  'STORY_HISTORY_BUDGET', 'SHUANG_HISTORY_BUDGET', 'ADULT_LLM_DAILY_TOKEN_LIMIT', 'ADULT_LLM_PLAYER_DAILY_TOKEN_LIMIT',
 ]);
 const KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 

@@ -702,6 +702,18 @@ function doomDone(sh, day) {
   return clamp(Math.max(byDay, int(sh && sh.doom && sh.doom.done, 0)), 0, tl.length);
 }
 
+// 插图省着画：爽剧模式几乎每集记账都说「值得画」，一天四五十集就把免费出图额度用完了。
+// 只在大场面（升级、了结仇人、3 星爽点）和单数集画，别的集不画。
+function sceneForTurn(scene, sys, turn) {
+  if (!isObj(scene) || scene.draw !== true) return scene;
+  const r = isObj(sys) ? sys : {};
+  const lvUp = r.level_up === true;
+  const big = int(r.thrill, 0) >= 3 || lvUp
+    || (Array.isArray(r.enemy_hits) && r.enemy_hits.some((h) => isObj(h) && /跪服|清算/.test(String(h.how || ''))));
+  if (big || int(turn, 0) % 2 === 1) return scene;
+  return Object.assign({}, scene, { draw: false });
+}
+
 // ---- 章末战报 ----
 // 一章收住时给玩家看的成绩单：这一章战力和等级涨了多少、清算了谁、出了几次名场面。
 // 返回 { report, shuang }：report 挂在这一章的公开回顾上；shuang 带着新的章节起点记号。
@@ -1186,6 +1198,7 @@ function ledgerPanel(state) {
 const SUGGEST_NOTE = '这是「末世 + 系统」的爽剧：三条建议分别是「狠」（正面硬刚、当场立威）、「阴」（扮猪吃虎、设局借刀）、「稳」（囤货、升级、建设、收人），都要让主角占便宜，贴着眼下的局面。';
 
 module.exports = {
+  sceneForTurn,
   doomDone,
   isQuietAction,
   PLAN_RULES, planText,
