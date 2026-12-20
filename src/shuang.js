@@ -352,6 +352,7 @@ function rawPower(sh) {
   p += 40 * (Array.isArray(sh.allies) ? sh.allies.length : 0);
   p += 15 * (Array.isArray(sh.stock) ? sh.stock.length : 0); // 囤的物资种类也算底气
   p += 30 * (Array.isArray(sh.titles) ? sh.titles.length : 0);
+  p += Math.round(0.2 * Math.max(0, int(sh.exp, 0))); // 这一级攒的经验也算一点，保证每一集战力都有动静
   return Math.max(0, p);
 }
 
@@ -650,6 +651,8 @@ function applyLedger(prev, raw, ctx) {
   gains.crowd = crowd;
   gains.epTitle = epTitle;
   gains.hook = hook;
+  gains.expNow = sh.exp;
+  gains.expNeed = expNeed(sh.level);
   gains.power = { from: before.power, to: after.power };
   gains.rank = { from: rankOf(before.power), to: rankOf(after.power) };
   sh.last = gains;
@@ -1057,6 +1060,7 @@ function ledgerRules(state) {
     '如果正文结尾系统自己给出了几个带奖励的选项，choices 就照这几个选项写（每条里带上奖励，tone 按最接近的口味分）。',
     'choices 是给读者的三个下一步（从正文结尾接着做，以「你」的口吻写成一句可以直接执行的行动）：「狠」= 正面硬刚、当场立威；「阴」= 扮猪吃虎、设局借刀、让对方当场自己跳坑（一步就能见效，不是慢慢试探）；「稳」= 先发育——囤货、升级、建设据点、收人。三条都要贴着结尾的钩子，各不相同，都要让人想点；每一条都得是做了就能当场见结果的行动，不要「先观察」「再等等」「问清楚」这类只会拖一集的选项。',
     '零散的小物件照旧记进 items_add；成箱成吨的物资只记进 sys.stock，不要两边都记。',
+    'new_facts 在爽剧模式里专门记「后面的集不能写矛盾」的硬事实，每集 0~2 条，每条 ≤30 字：约好的时间地点（「明早六点物业开会」）、谁知道了什么秘密、谁在哪里落脚、钱和车从哪来的、谁已经死了或废了。普通的经过不用记。',
     '爽剧模式不记 state_diff 和 stats_diff（主角的强弱全看系统面板），rumor 不填，marks_add 一般不填，threads_add 只记真正的悬念。',
   ].join('\n');
 }

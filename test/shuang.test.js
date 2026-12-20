@@ -61,6 +61,9 @@ test('初始面板：属性各 10、战力从 100 起、清算名单和时间表
   assert.deepEqual(sh.attrs, { 力量: 10, 敏捷: 10, 体质: 10, 精神: 10 });
   assert.equal(sh.skills[0].grade, 'F');
   assert.equal(shuang.powerOf(sh), 100 + 2 * 10); // 开局技能 F 级 +20
+  const e1 = shuang.applyLedger(shuang.initShuang({}, {}), {}, { turn: 1 }); // 什么都没发生的一集，经验和战力也有动静
+  assert.ok(e1.gains.exp > 0 && e1.gains.expNow === e1.gains.exp && e1.gains.expNeed === 100);
+  assert.ok(e1.gains.power.to > e1.gains.power.from);
   assert.equal(shuang.powerOf(shuang.initShuang({}, {})), 100);
   assert.deepEqual(sh.doom.timeline.map((x) => x.day), [7, 9]);
   assert.equal(sh.enemies.length, 2);
