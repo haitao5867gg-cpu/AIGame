@@ -66,6 +66,9 @@ test('初始面板：属性各 10、战力从 100 起、清算名单和时间表
   assert.equal(sh.enemies.length, 2);
   assert.equal(sh.enemies[0].status, 'open');
   assert.equal(sh.tasks[0].title, '第一桶金');
+  assert.equal(sh.choices.length, 3); // 模型没给开场选项时兜底
+  assert.ok(sh.choices[2].text.includes('第一桶金'));
+  assert.deepEqual(shuang.initShuang({ first_choices: [{ tone: '狠', text: '踹门' }] }, {}).choices, [{ tone: '狠', text: '踹门' }]);
   // 模型什么都没给也能开局
   const bare = shuang.initShuang(null, {});
   assert.ok(bare.system.name && bare.system.currency);
@@ -178,6 +181,7 @@ test('公开视图：有面板，没有导演账本；还没到的灾变只露�
   assert.equal(pub.shuang.director, undefined);
   assert.equal(pub.shuang.power, shuang.powerOf(sh));
   assert.equal(pub.shuang.expNeed, 100);
+  assert.deepEqual([1, 2, 3, 4, 5].map(shuang.expNeed), [100, 160, 240, 340, 460]);
   assert.deepEqual(pub.shuang.doom.timeline, [{ day: 7, event: '寒潮降临', past: false }]);
   assert.equal(JSON.stringify(pub).includes('slights'), false);
   // 普通世界不带 shuang
@@ -258,6 +262,11 @@ test('任务：标题差几个字也能结算，太久没动的自动作废', ()
   assert.equal(a.shuang.tasks.length, 0);
   const b = shuang.applyLedger(sh, { tasks_add: [{ title: '立威', goal: 'x', reward: 'y' }] }, { turn: 3 });
   assert.equal(b.shuang.tasks.length, 2);
+  // 同一集发布又完成
+  const same = shuang.applyLedger(sh, { tasks_add: [{ title: '清场', goal: 'x', reward: '力量 +2' }], tasks_done: ['清场'] }, { turn: 2 });
+  assert.deepEqual(same.gains.tasksDone.map((x) => x.title), ['清场']);
+  assert.equal(same.gains.tasksNew.length, 0);
+  assert.deepEqual(same.shuang.tasks.map((x) => x.title), ['第一桶金']);
   const c = shuang.applyLedger(b.shuang, {}, { turn: 7 });
   assert.deepEqual(c.shuang.tasks.map((x) => x.title), ['立威']); // 第 0 集发的「第一桶金」过期
 });
@@ -286,6 +295,7 @@ test('建世界：mode=shuang 用预设开局，带系统面板，不等大纲�
   assert.equal(w.shuang.v, 1);
   assert.equal(w.shuang.opener, 'cold');
   assert.equal(w.shuang.director, undefined);
+  assert.equal(w.shuang.choices.length, 3); // 一进来就有三个选项可点
   assert.ok(w.shuang.enemies.length >= 3);
   assert.deepEqual(w.stats, []);
   assert.deepEqual(w.origins, []);

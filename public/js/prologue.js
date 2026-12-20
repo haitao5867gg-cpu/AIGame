@@ -21,11 +21,13 @@ function showPrologue(title, prologue, onStart, opts) {
   var card = el('div', 'prologue-card');
   card.appendChild(el('h2', 'prologue-title', title || '序章'));
 
+  // opts.labels 可换四段的小标题（爽剧模式用）；出身卡仍插在第 2 段之后。
+  var labels = Array.isArray(opts.labels) && opts.labels.length === 4 ? opts.labels : ['这个世界', '你是谁', '你想要的', '此刻'];
   var sections = [
-    ['这个世界', prologue && prologue.world],
-    ['你是谁', prologue && prologue.me],
-    ['你想要的', prologue && prologue.goal],
-    ['此刻', prologue && prologue.now],
+    [labels[0], prologue && prologue.world],
+    [labels[1], prologue && prologue.me],
+    [labels[2], prologue && prologue.goal],
+    [labels[3], prologue && prologue.now],
   ];
   var originCards = [];
   var selectedIndex = -1;
@@ -35,7 +37,7 @@ function showPrologue(title, prologue, onStart, opts) {
     block.appendChild(el('h3', 'prologue-sub', sec[0]));
     block.appendChild(el('p', 'prologue-text', sec[1] == null ? '' : String(sec[1])));
     card.appendChild(block);
-    if (sec[0] === '你是谁' && showOrigins) {
+    if (sec[0] === labels[1] && showOrigins) {
       card.appendChild(buildOriginsSection());
     }
   });
@@ -112,7 +114,8 @@ function showPrologue(title, prologue, onStart, opts) {
     close();
   }
 
-  var startText = showOrigins ? '先选一个出身' : (onStart ? '开始' : '继续');
+  if (typeof opts.tip === 'string' && opts.tip) card.appendChild(el('p', 'prologue-tip', opts.tip));
+  var startText = showOrigins ? '先选一个出身' : (onStart ? (opts.startLabel || '开始') : '继续');
   startBtn = el('button', 'btn primary prologue-start', startText);
   if (showOrigins) startBtn.disabled = true;
   startBtn.addEventListener('click', onStartClick);
