@@ -170,6 +170,9 @@ test('后期：名单快清完时引新对头、名单满了挪走已清算的�
   assert.ok(a.shuang.enemies.some((e) => e.name === '黑龙') && !a.shuang.enemies.some((e) => e.name === '周倩'));
   // 路线走完之后
   const hi = fresh(); hi.level = 15; hi.exp = shuang.expNeed(15);
+  // 进阶隔几级才收一次
+  const tooSoon = fresh(); tooSoon.level = 13; tooSoon.unlocks = [{ level: 12, name: '领域', desc: '', turn: 20 }];
+  assert.equal(shuang.applyLedger(tooSoon, { unlock_add: { name: '又一个', desc: '' } }, { turn: 30 }).shuang.unlocks.length, 1);
   hi.unlocks = [{ level: 3, name: '商城', desc: '', turn: 3 }, { level: 12, name: '领域', desc: '', turn: 20 }];
   const d = shuang.directorBrief({ shuang: hi, turn: 30, clock: { day: 1 } }, { nextTurn: 31 });
   assert.ok(d.beats.some((x) => x.includes('成长路线已经走完了') && x.includes('Lv.16')));
@@ -197,6 +200,8 @@ test('后期：每三集指定一种用得最少的爽点；被打脸够次数�
   assert.ok(c.beats.some((x) => x.includes('【周倩】已经被主角收拾过 2 次') && x.includes('彻底了结')));
   const q = shuang.directorBrief({ shuang: sh, turn: 7, clock: { day: 1 } }, { nextTurn: 8, action: '回家睡觉' });
   assert.ok(!q.beats.some((x) => x.includes('彻底了结')));
+  sh.enemies[0].hits = 5;
+  assert.ok(shuang.directorBrief({ shuang: sh, turn: 7, clock: { day: 1 } }, { nextTurn: 8, action: '出门' }).ending.includes('【周倩】这笔账拖太久了'));
 });
 
 test('后期奖励：每八集发一个称号，逢五的等级技能跳品级', () => {
@@ -227,6 +232,21 @@ test('灾变时间表跟着章节走：新的一章让下一个节点提前降�
   assert.equal(shuang.directorBrief({ shuang: a3.shuang, turn: 24, clock: { day: 3 } }, { nextTurn: 25, chapterTurn: 1, chapterIndex: 4, action: '出门' }).doomForced, false);
   // 到了日子的照常算
   assert.equal(shuang.doomDone(sh, 8), 1);
+});
+
+test('插图省着画：大场面和单数集才画', () => {
+  const sc = { draw: true, place: 'x' };
+  assert.equal(shuang.sceneForTurn(sc, { thrill: 2 }, 3).draw, true);
+  assert.equal(shuang.sceneForTurn(sc, { thrill: 2 }, 4).draw, false);
+  assert.equal(shuang.sceneForTurn(sc, { thrill: 3 }, 4).draw, true);
+  assert.equal(shuang.sceneForTurn(sc, { thrill: 1, level_up: true }, 4).draw, true);
+  assert.equal(shuang.sceneForTurn(sc, { enemy_hits: [{ name: 'a', how: '清算' }] }, 4).draw, true);
+  assert.equal(shuang.sceneForTurn({ draw: false }, { thrill: 3 }, 3).draw, false);
+  assert.equal(sc.draw, true); // 不改入参
+  assert.equal(shuang.sceneForTurn(sc, { panel: { level: 3 } }, 4, { level: 2 }).draw, true); // 面板报的升级也算
+  assert.equal(shuang.sceneForTurn(sc, { panel: { level: 2 } }, 4, { level: 2 }).draw, false);
+  assert.equal(shuang.sceneForTurn(sc, {}, 4, { timeSkip: true }).draw, true);
+  assert.equal(shuang.sceneForTurn(null, {}, 2), null);
 });
 
 test('换章时跳到下一个灾变节点（已改为上面的做法）', () => {

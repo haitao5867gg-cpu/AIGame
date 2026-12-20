@@ -1429,7 +1429,11 @@ function createGame(cfg, dataDir) {
     if (!state.chapter || !Number.isSafeInteger(state.chapter.index)) {
       state.chapter = outlineMod.freshChapter((state.turn || 0) + 1);
     }
-    const history = historyMod.buildStoryHistory(events, state, { budget: cfg.STORY_HISTORY_BUDGET });
+    // 爽剧模式的前情用小一些的预算（短剧不靠翻旧账，靠面板、名单和已定事实接戏）。
+    const historyBudget = shuangMod.isShuang(state)
+      ? Math.min(Number(cfg.STORY_HISTORY_BUDGET) || 30000, Number(cfg.SHUANG_HISTORY_BUDGET) || 12000)
+      : cfg.STORY_HISTORY_BUDGET;
+    const history = historyMod.buildStoryHistory(events, state, { budget: historyBudget });
     const plan = engine.planTurn(state, { rng, timeSkip: timeSkip || undefined, storyMode: true });
     const nextTurn = plan.nextTurn;
     const card = outlineMod.currentCard(state);
@@ -1540,7 +1544,10 @@ function createGame(cfg, dataDir) {
       items_info: ledger.items_info,
       npc_attitude: ledger.npc_attitude,
       persona_tags: ledger.persona_tags,
-      suggestions: ledger.suggestions,
+      // 爽剧模式不单独要「灵感建议」：三个选项就是建议（省记账的字数）。
+      suggestions: isShuang
+        ? ((ledger.sys && Array.isArray(ledger.sys.choices)) ? ledger.sys.choices.map((c) => (c && typeof c.text === 'string') ? c.text : '').filter(Boolean).slice(0, 3) : [])
+        : ledger.suggestions,
       new_facts: ledger.new_facts,
       marks_add: ledger.marks_add,
       marks_remove: ledger.marks_remove,
@@ -1552,7 +1559,7 @@ function createGame(cfg, dataDir) {
       time_passes: clockEnd ? clockEnd.passes
         : (ledger.time_passes === undefined || ledger.time_passes === null ? 0 : ledger.time_passes),
       overstep: ledger.overstep,
-      scene: ledger.scene,
+      scene: isShuang ? shuangMod.sceneForTurn(ledger.scene, ledger.sys, nextTurn, { level: state.shuang.level, timeSkip: !!timeSkip }) : ledger.scene,
       voice_hints: ledger.voice_hints,
       focus: ledger.focus,
       continuing: ledger.continuing,

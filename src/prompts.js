@@ -1560,6 +1560,25 @@ function xianxiaEdgeLedgerText(state) {
   return lines.join('\n');
 }
 
+// 爽剧模式的记账说明：去掉这个模式用不到的字段（人物档案增量、朗读情绪、专属状态、印记、越界、事件、画像标签），
+// 每集省两三千 token，记账也更快。做法：按「- 开头的一条 + 它缩进的续行」分块，整块去掉；JSON 骨架里对应的键行也去掉。
+const SHUANG_LEDGER_DROP = /npc_updates|voice_hints|stats_diff|event_check|overstep|越界|marks_add|marks_remove|persona_tags|"continuing"|continuing 是|rumor|"event"|suggestions/;
+function shuangLedgerFormat(text) {
+  const out = [];
+  let dropping = false;
+  for (const line of String(text).split('\n')) {
+    const isBullet = line.startsWith('- ');
+    const isCont = line.startsWith('  ') && !line.startsWith('  "');
+    if (isBullet) dropping = SHUANG_LEDGER_DROP.test(line);
+    else if (!isCont) dropping = false;
+    if (dropping) continue;
+    // JSON 骨架里的键行：' "npc_updates":…'
+    if (/^\s*"[a-z_]+"\s*:/.test(line) && SHUANG_LEDGER_DROP.test(line.split(':')[0])) continue;
+    out.push(line);
+  }
+  return out.join('\n');
+}
+
 // ctx = { action, prose, card, chapterTurn, timeSkip, plan }
 function buildLedgerMessages(state, ctx) {
   const s = state || {};
@@ -1568,8 +1587,8 @@ function buildLedgerMessages(state, ctx) {
   const system = [
     '下面这段正文已经写好、读者已经读到。你的工作是按正文记账：只记录正文里真实发生的事，不发明正文没写的东西，也不修改正文。',
     '说明里提到的 narration、叙事、正文，都指【正文】里这段已经写好的文字。只输出一个 JSON 对象。',
-    ledgerFormat(),
-    LEDGER_EXTRA,
+    shuang.isShuang(s) ? shuangLedgerFormat(ledgerFormat()) : ledgerFormat(),
+    shuang.isShuang(s) ? shuangLedgerFormat(LEDGER_EXTRA) : LEDGER_EXTRA,
     normalizeGenre(s.genre) === 'xuanhuan' ? XIANXIA_LEDGER : '',
     shuang.isShuang(s) ? shuang.ledgerRules(s) : '',
     plan.opening ? '本回合需要开启事件：按正文给出 event。' : '',
