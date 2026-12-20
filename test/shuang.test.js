@@ -135,6 +135,17 @@ test('记账入账：离谱数值被约束，空记账也不坏', () => {
   assert.equal(k.shuang.director.bigSince, 0);
 });
 
+test('上一集的尾巴：记账挑出来，下一集提醒圆上，只留一集', () => {
+  const sh = fresh();
+  const a = shuang.applyLedger(sh, { loose_ends: ['货拿走了，钱还没说怎么结', '', '三辆货车是谁的没交代', '多的不要'] }, { turn: 1 });
+  assert.deepEqual(a.shuang.director.loose, ['货拿走了，钱还没说怎么结', '三辆货车是谁的没交代']);
+  const brief = shuang.directorBrief({ shuang: a.shuang, turn: 1, clock: { day: 1 } }, { nextTurn: 2 });
+  assert.ok(brief.looseNote.includes('钱还没说怎么结'));
+  const b = shuang.applyLedger(a.shuang, {}, { turn: 2 });
+  assert.deepEqual(b.shuang.director.loose, []);
+  assert.equal(shuang.directorBrief({ shuang: b.shuang, turn: 2, clock: { day: 1 } }, { nextTurn: 3 }).looseNote, '');
+});
+
 test('没还的账：记下来，下一集提醒；对方吃了瘪就销账', () => {
   const sh = fresh();
   const a = shuang.applyLedger(sh, { slights: [{ who: '周倩', what: '当众笑你穷' }] }, { turn: 1 });

@@ -631,7 +631,15 @@ function applyLedger(prev, raw, ctx) {
   // 导演账本。
   const recent = (Array.isArray(dir.recent) ? dir.recent : []).concat(beat ? [beat] : []).slice(-4);
   const hooks = (Array.isArray(dir.hooks) ? dir.hooks : []).concat(hook ? [hook] : []).slice(-3);
+  // 上一集没交代清楚的尾巴（记账顺手挑的）：只留给下一集圆一次。
+  const loose = [];
+  for (const x of Array.isArray(r.loose_ends) ? r.loose_ends : []) {
+    const s = str(x, 40);
+    if (s && !loose.includes(s)) loose.push(s);
+    if (loose.length >= 2) break;
+  }
   sh.director = {
+    loose,
     enemySince: gains.enemies.length ? 0 : int(dir.enemySince, 0) + 1,
     lastChars: int(c.chars, 0),
     lvSince: ups > 0 ? 0 : int(dir.lvSince, 0) + 1,
@@ -1006,7 +1014,10 @@ function directorBrief(state, ctx) {
   const lastChars = int(dir.lastChars, 0);
   const lengthNote = lastChars > 1150 ? '上一集写了 ' + lastChars + ' 字，超了很多。这一集写到 600 字左右就接钩子收住，绝不超过 750 字。' : '';
 
-  return { panel: panelText(sh), enemies: enemiesText(sh), doom, beats, ending, tropes: tropesText(sh), must, lengthNote };
+  const looseList = (Array.isArray(dir.loose) ? dir.loose : []).filter((x) => typeof x === 'string' && x);
+  const looseNote = looseList.length ? '上一集没交代清楚的地方（这一集顺手用一两句圆上，不用展开）：' + looseList.join('；') : '';
+
+  return { panel: panelText(sh), enemies: enemiesText(sh), doom, beats, ending, tropes: tropesText(sh), must, lengthNote, looseNote };
 }
 
 // ---- 提示词：分镜（写正文前的一小步，快速模型） ----
@@ -1043,6 +1054,7 @@ function ledgerRules(state) {
     ' "thrill":0~3（爽的程度，按正文里当场落地的结果评，不按气氛评：0 = 只有对话、铺垫、对峙、放狠话，没有结果；1 = 有点小收获或占了点口头便宜；2 = 当场落地的打脸、碾压、升级或一次大丰收，并且写了旁人的反应；3 = 大爽点——清算了名单上的人、连升带爆、全场震住。主角只是知道了内情、看穿了对方、提前有了准备，而对方还没付出代价的，最多评 1），',
     ' "crowd":"主角出手之后，旁人或对头被镇住、改口、求饶的那一句话，必须是正文里引号内的一句台词，照抄原话，≤30 字（不是主角说的话，不是旁白，也不是对头挨打之前的嘲讽）；没有就空",',
     ' "hook":"正文结尾留下的钩子，一句话 ≤30 字",',
+    ' "loose_ends":["≤30 字"]（正文里没交代清楚、读者会觉得不对劲的地方，最多 2 条，没有就空数组：东西拿了没付钱也没说怎么结、人或车凭空出现、和【已经定下的事】或面板对不上、时间地点跳了没说明。只挑真的硬伤，别吹毛求疵），',
     ' "title":"给这一集起个短剧式的标题，≤12 字，点出这一集最爽的那一下（如「一铲子镇住全楼」「前女友跪了」），不带「第几集」",',
     ' "panel":{"level":' + sh.level + ',"exp":' + sh.exp + ',"attrs":{' + ATTRS.map((a) => '"' + a + '":' + sh.attrs[a]).join(',') + '},"points":' + sh.points + '}（正文结束时系统面板的最新数值：等级、这一级已有的经验、四项属性、' + sh.system.currency + '。正文里系统提示写了新值的照抄新值——比如【敏捷 +4：10→14】就把敏捷写成 14，花掉或赚到' + sh.system.currency + '就写剩下的数；正文没提到的项照抄这里的原值。主角自己把点数加到属性上也算），',
     ' "skills_add":[{"name":"≤8 字","grade":"F|E|D|C|B|A|S|SS|SSS","desc":"≤30 字"}]（新学会的技能；已有技能升品也写在这里，给新品级），',
