@@ -1727,3 +1727,5 @@ p.narration.sys-msg.sys-ding{border-left-color:var(--sys-gold);color:#fff3cf!imp
 .sys-unlock-desc{color:rgba(230,247,255,.62);font-size:12px;line-height:1.5}
 .sys-unlock-state{flex:none;font-size:12px;color:rgba(159,240,255,.75)}
 .sys-unlock.on .sys-unlock-state{color:var(--sys-gold)}
+/* 每集标题单独占一行，不和印章挤 */
+.settle-ep{flex:1 0 100%;order:9;white-space:normal;font-size:16px;margin-top:2px}
