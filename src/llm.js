@@ -692,7 +692,7 @@ function mockLedger(m) {
     const beats = ['loot', 'faceslap', 'crush', 'levelup'];
     out.sys = {
       beat: beats[turn % beats.length], thrill: 1 + (turn % 3),
-      crowd: '哥，刚才是我嘴贱。', hook: '周倩找上门来',
+      crowd: '哥，刚才是我嘴贱。', hook: '周倩找上门来', title: '一挥手搬空货架',
       attrs: { 力量: 2 + (turn % 3), 体质: 2 }, points: 50,
       level_up: turn % 3 === 0,
       skills_add: turn === 2 ? [{ name: '寒冰抗性', grade: 'E', desc: '零下四十度也不觉得冷' }] : [],

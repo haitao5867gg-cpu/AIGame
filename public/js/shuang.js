@@ -362,7 +362,7 @@ var Shuang = (function () {
         var b = el('button', 'sys-moment');
         b.type = 'button';
         b.appendChild(el('span', 'sys-moment-beat', (m.beatName || '爽点') + (m.thrill >= 3 ? ' ★' : '')));
-        b.appendChild(el('span', 'sys-moment-crowd', m.crowd ? '「' + m.crowd + '」' : '第 ' + m.turn + ' 集'));
+        b.appendChild(el('span', 'sys-moment-crowd', m.title || (m.crowd ? '「' + m.crowd + '」' : '第 ' + m.turn + ' 集')));
         b.appendChild(el('span', 'sys-moment-turn', '第 ' + m.turn + ' 集 ›'));
         b.addEventListener('click', function () { jumpTo(m.turn); });
         moSec.appendChild(b);
@@ -409,6 +409,7 @@ var Shuang = (function () {
     var card = el('div', 'settle-card' + (g.thrill >= 3 ? ' big' : ''));
     var head = el('div', 'settle-head');
     head.appendChild(el('span', 'settle-title', '本集结算'));
+    if (g.epTitle) head.appendChild(el('span', 'settle-ep', '第 ' + g.turn + ' 集 · ' + g.epTitle));
     if (g.beatName) {
       var stamp = el('span', 'settle-stamp', g.beatName);
       head.appendChild(stamp);

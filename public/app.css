@@ -1702,3 +1702,8 @@ p.narration.sys-msg.sys-ding{border-left-color:var(--sys-gold);color:#fff3cf!imp
 .sys-enemy.status-hit .sys-enemy-avatar{border-color:#ff8a7a}
 .sys-enemy.status-done .sys-enemy-avatar{border-color:var(--sys-gold);filter:grayscale(1) brightness(.7)}
 .sys-enemy.status-done .sys-enemy-avatar::after{content:'✕';position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#ff5a4a;font-size:24px;font-weight:900;font-family:var(--sans)}
+
+/* 爽剧模式：每集标题 */
+.settle-ep{color:#fff;font-size:14px;font-weight:700;letter-spacing:.02em;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.settle-head{flex-wrap:wrap}
+.turn-row-title{display:block;font-weight:700;color:var(--gold-2)}

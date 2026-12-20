@@ -102,6 +102,7 @@
       life: meta && meta.life != null ? meta.life : null,
       action: '',
       gains: [],
+      title: '',   // 爽剧模式：这一集的标题（记账后才有）
     };
     p.el.hidden = true;
     $('stream').appendChild(p.el);
@@ -211,6 +212,7 @@
         row.type = 'button';
         row.appendChild(el('span', 'turn-row-no', pageLabel(p)));
         var body = el('span', 'turn-row-body');
+        if (p.title) body.appendChild(el('span', 'turn-row-title', p.title));
         body.appendChild(el('span', 'turn-row-action', p.action || (p.kind === 'turn' ? '' : '故事从这里开始')));
         if (p.gains.length) body.appendChild(el('span', 'turn-row-gain', '获得 · ' + p.gains.join('、')));
         row.appendChild(body);
@@ -895,6 +897,7 @@
     }
     if (rec.settlement) appendSettlementCard(rec.settlement);
     if (rec.shuang && typeof Shuang !== 'undefined') {
+      if (typeof rec.shuang.epTitle === 'string') page.title = rec.shuang.epTitle;
       var logCard = Shuang.settleCard(rec.shuang);
       if (logCard) pageTarget().appendChild(logCard);
     }
@@ -1943,6 +1946,7 @@
     if (res.settlement) appendSettlementCard(res.settlement);
     if (typeof Shuang !== 'undefined') {
       if (res.shuang) {
+        if (rp && typeof res.shuang.epTitle === 'string') rp.title = res.shuang.epTitle;
         var liveCard = Shuang.settleCard(res.shuang, { animate: true });
         if (liveCard) pageTarget().appendChild(liveCard);
         Shuang.celebrate(res.shuang);

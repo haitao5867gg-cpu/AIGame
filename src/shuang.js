@@ -501,6 +501,7 @@ function applyLedger(prev, raw, ctx) {
   let thrill = clamp(int(r.thrill, beat ? 1 : 0), 0, 3);
   if (!beat) thrill = Math.min(thrill, 1);
   const crowd = str(r.crowd, 40);
+  const epTitle = str(r.title, 14).replace(/^第\s*\d+\s*集[：:·\s]*/, '');
   const hook = str(r.hook, 40);
 
   // 等级与经验：正文里系统宣布了升级才升（记账给出新等级，或 level_up）；一集最多升 2 级，时光推进最多 5 级。
@@ -546,6 +547,7 @@ function applyLedger(prev, raw, ctx) {
   // 高光时刻：够劲的爽点记一笔，面板里能回看、能跳回那一集。
   if (beat && thrill >= 2) {
     sh.moments.push({ turn, beat, crowd, thrill });
+    sh.moments[sh.moments.length - 1].title = epTitle;
     if (sh.moments.length > MOMENTS_MAX) sh.moments = sh.moments.slice(-MOMENTS_MAX);
   }
 
@@ -580,6 +582,7 @@ function applyLedger(prev, raw, ctx) {
   gains.beatName = beat ? BEATS[beat].name : '';
   gains.thrill = thrill;
   gains.crowd = crowd;
+  gains.epTitle = epTitle;
   gains.hook = hook;
   gains.power = { from: before.power, to: after.power };
   sh.last = gains;
@@ -615,7 +618,7 @@ function publicShuang(state) {
     base: { name: sh.base.name, level: sh.base.level, facilities: sh.base.facilities.slice() },
     stock: sh.stock.map((x) => ({ name: x.name, qty: x.qty })),
     titles: sh.titles.slice(),
-    moments: sh.moments.map((m) => ({ turn: m.turn, beat: m.beat, beatName: (BEATS[m.beat] || {}).name || '', crowd: m.crowd, thrill: m.thrill })),
+    moments: sh.moments.map((m) => ({ turn: m.turn, title: m.title || '', beat: m.beat, beatName: (BEATS[m.beat] || {}).name || '', crowd: m.crowd, thrill: m.thrill })),
     choices: (Array.isArray(sh.choices) ? sh.choices : []).map((c) => ({ tone: c.tone, text: c.text })),
     doom: { name: sh.doom.name, timeline },
     last: sh.last || null,
@@ -813,16 +816,19 @@ function directorBrief(state, ctx) {
   }
 
   // 清算名单要一直在动：先弱后强，好几集没人付代价就把下一个送到主角面前。
-  const openEnemies = sh.enemies.filter((e) => e.status !== 'done').sort((a, b) => (a.tier - b.tier) || (int(a.hits, 0) - int(b.hits, 0)));
-  const reachable = openEnemies.filter((e) => e.tier < 3 || turn > 12 || openEnemies.every((x) => x.tier >= 3));
+  // 挑欠账最久的那个：先看多久没轮到他（上次吃瘪的集数，从没吃过算第 0 集），再看层级（先弱后强）。
+  const openEnemies = sh.enemies.filter((e) => e.status !== 'done');
+  const reachable = openEnemies.filter((e) => e.tier < 3 || turn > 12 || openEnemies.every((x) => x.tier >= 3))
+    .sort((a, b) => (int(a.turn, 0) - int(b.turn, 0)) || (a.tier - b.tier));
   const target = reachable[0] || null;
+  const targetGap = target ? turn - int(target.turn, 0) : 0;
   const enemySince = int(dir.enemySince, 0);
   let enemyHook = '';
   if (target && turn >= 2) {
     const who = '【' + target.name + '】（' + (target.role || '清算名单上的人') + '——' + target.grudge + '）';
     if (enemySince >= 4) {
       beats.push('清算名单已经 ' + enemySince + ' 集没人付出代价了。这一集顺着读者的行动把' + who + '带到主角面前（他自己找上门、被主角撞见、或有人把他押来），并让他当众栽一次；读者要是正忙别的，就让他在读者做的这件事里撞上来。');
-    } else if (enemySince >= 2) {
+    } else if (enemySince >= 2 || targetGap >= 6) {
       enemyHook = '清算名单上的' + who + '好几集没露面了：这一集的钩子优先让他出场（找上门、被主角撞见、或有人带来他的消息），下一集好算账。';
       beats.push('如果' + '【' + target.name + '】这一集在场，就让他当众付出代价。');
     }
@@ -874,8 +880,9 @@ function ledgerRules(state) {
     '"sys":{',
     ' "beat":"' + BEAT_KEYS.join('|') + '|none"（这一集最主要的爽点类型：' + BEAT_KEYS.map((k) => k + '=' + BEATS[k].name).join('，') + '；没有就 none），',
     ' "thrill":0~3（爽的程度，按正文里当场落地的结果评，不按气氛评：0 = 只有对话、铺垫、对峙、放狠话，没有结果；1 = 有点小收获或占了点口头便宜；2 = 当场落地的打脸、碾压、升级或一次大丰收，并且写了旁人的反应；3 = 大爽点——清算了名单上的人、连升带爆、全场震住。主角只是知道了内情、看穿了对方、提前有了准备，而对方还没付出代价的，最多评 1），',
-    ' "crowd":"主角出手之后，旁人或对头被镇住、改口、求饶的那一句话，照抄正文原话，≤30 字（不是主角说的话，也不是对头挨打之前的嘲讽）；没有就空",',
+    ' "crowd":"主角出手之后，旁人或对头被镇住、改口、求饶的那一句话，必须是正文里引号内的一句台词，照抄原话，≤30 字（不是主角说的话，不是旁白，也不是对头挨打之前的嘲讽）；没有就空",',
     ' "hook":"正文结尾留下的钩子，一句话 ≤30 字",',
+    ' "title":"给这一集起个短剧式的标题，≤12 字，点出这一集最爽的那一下（如「一铲子镇住全楼」「前女友跪了」），不带「第几集」",',
     ' "panel":{"level":' + sh.level + ',"exp":' + sh.exp + ',"attrs":{' + ATTRS.map((a) => '"' + a + '":' + sh.attrs[a]).join(',') + '},"points":' + sh.points + '}（正文结束时系统面板的最新数值：等级、这一级已有的经验、四项属性、' + sh.system.currency + '。正文里系统提示写了新值的照抄新值——比如【敏捷 +4：10→14】就把敏捷写成 14，花掉或赚到' + sh.system.currency + '就写剩下的数；正文没提到的项照抄这里的原值。主角自己把点数加到属性上也算），',
     ' "skills_add":[{"name":"≤8 字","grade":"F|E|D|C|B|A|S|SS|SSS","desc":"≤30 字"}]（新学会的技能；已有技能升品也写在这里，给新品级），',
     ' "tasks_add":[{"title":"≤12 字","goal":"≤40 字","reward":"≤30 字"}]（系统新发布的任务，照正文写），',
