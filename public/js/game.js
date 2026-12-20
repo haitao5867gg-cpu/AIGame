@@ -678,6 +678,12 @@
 
   // 叙事 v3：正文流里的章名分隔，章名为空时只显示「第 N 章」。
   function appendChapterDivider(index, title) {
+    // 爽剧模式：新章标题前面放上一章的战报。
+    if (index > 1 && typeof Shuang !== 'undefined' && Shuang.on(currentState)) {
+      var prevCh = (currentState.chapters || []).filter(function (c) { return c && c.index === index - 1; })[0];
+      var reportCard = Shuang.chapterCard(prevCh);
+      if (reportCard) pageTarget().appendChild(reportCard);
+    }
     var box = el('div', 'chapter-divider');
     box.appendChild(el('span', 'chapter-no', '第 ' + index + ' 章'));
     if (title) box.appendChild(el('span', 'chapter-name', title));

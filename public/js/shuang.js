@@ -448,6 +448,29 @@ var Shuang = (function () {
     return card;
   }
 
+  // ---- 章末战报：换章时插在新章标题前面 ----
+  function chapterCard(ch) {
+    if (!ch || !ch.report) return null;
+    var r = ch.report;
+    var card = el('div', 'settle-card chapter-report');
+    var head = el('div', 'settle-head');
+    head.appendChild(el('span', 'settle-title', '第 ' + ch.index + ' 章战报'));
+    if (ch.title) head.appendChild(el('span', 'settle-ep', ch.title));
+    card.appendChild(head);
+    var pw = el('div', 'settle-power');
+    pw.appendChild(el('span', 'settle-power-label', '战力'));
+    pw.appendChild(el('span', 'settle-power-from', fmt(r.powerFrom) + ' →'));
+    pw.appendChild(el('b', 'settle-power-num', fmt(r.powerTo)));
+    if (r.powerFrom > 0 && r.powerTo > r.powerFrom) pw.appendChild(el('span', 'settle-power-up', '×' + (Math.round(r.powerTo / r.powerFrom * 10) / 10)));
+    card.appendChild(pw);
+    if (r.levelTo > r.levelFrom) line(card, '等级', 'Lv.' + r.levelFrom + ' → Lv.' + r.levelTo, 'gold');
+    if (r.cleared && r.cleared.length) line(card, '已清算', r.cleared.join('、'), 'kill');
+    if (r.slapped && r.slapped.length) line(card, '打过脸', r.slapped.join('、'), 'hit');
+    if (r.moments) line(card, '名场面', r.moments + ' 次' + (r.best && r.best.title ? '　最佳：第 ' + r.best.turn + ' 集「' + r.best.title + '」' : ''), 'gold');
+    if (ch.summary) card.appendChild(el('div', 'chapter-report-sum', ch.summary));
+    return card;
+  }
+
   // ---- 三个选项（狠 / 阴 / 稳） ----
   function renderChoices(state) {
     var box = $('sys-choices');
@@ -522,7 +545,7 @@ var Shuang = (function () {
     OPENERS: OPENERS,
     on: on, renderHud: renderHud, renderPane: renderPane, decorate: decorate,
     settleCard: settleCard, renderChoices: renderChoices, setChoicesBusy: setChoicesBusy,
-    refreshAvatars: refreshAvatars,
+    refreshAvatars: refreshAvatars, chapterCard: chapterCard,
     openPanel: openPanel, fmt: fmt, celebrate: celebrate, relabel: relabel, primeSound: primeSound,
   };
 })();

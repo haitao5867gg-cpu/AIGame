@@ -589,6 +589,31 @@ function applyLedger(prev, raw, ctx) {
   return { shuang: sh, gains };
 }
 
+// ---- 章末战报 ----
+// 一章收住时给玩家看的成绩单：这一章战力和等级涨了多少、清算了谁、出了几次名场面。
+// 返回 { report, shuang }：report 挂在这一章的公开回顾上；shuang 带着新的章节起点记号。
+function chapterReport(prev, entry) {
+  const sh = JSON.parse(JSON.stringify(prev));
+  const from = int(entry && entry.fromTurn, 1);
+  const to = int(entry && entry.toTurn, from);
+  const mark = isObj(sh.chapterMark) ? sh.chapterMark : { power: 100, level: 1 };
+  const inRange = (t) => int(t, 0) >= from && int(t, 0) <= to;
+  const moments = sh.moments.filter((m) => inRange(m.turn));
+  const best = moments.slice().sort((a, b) => (b.thrill - a.thrill) || (b.turn - a.turn))[0] || null;
+  const report = {
+    powerFrom: int(mark.power, 100),
+    powerTo: powerOf(sh),
+    levelFrom: int(mark.level, 1),
+    levelTo: sh.level,
+    cleared: sh.enemies.filter((e) => e.status === 'done' && inRange(e.turn)).map((e) => e.name).slice(0, 6),
+    slapped: sh.enemies.filter((e) => e.status === 'hit' && inRange(e.turn)).map((e) => e.name).slice(0, 6),
+    moments: moments.length,
+    best: best ? { turn: best.turn, title: best.title || '', crowd: best.crowd || '' } : null,
+  };
+  sh.chapterMark = { power: report.powerTo, level: sh.level, turn: to };
+  return { report, shuang: sh };
+}
+
 // ---- 公开视图 ----
 // 面板要的都给；导演账本（节奏计数、没还的账、用过的钩子）是作者笔记，不公开。
 function publicShuang(state) {
@@ -912,6 +937,7 @@ function ledgerPanel(state) {
 const SUGGEST_NOTE = '这是「末世 + 系统」的爽剧：三条建议分别是「狠」（正面硬刚、当场立威）、「阴」（扮猪吃虎、设局借刀）、「稳」（囤货、升级、建设、收人），都要让主角占便宜，贴着眼下的局面。';
 
 module.exports = {
+  chapterReport,
   tropesOf, GENERIC_TROPES,
   ATTRS, ATTR_START, GRADES, BEATS, BEAT_KEYS, HOOKS, OPENERS,
   openerById, isShuang, initShuang, expNeed, powerOf, applyLedger, publicShuang,

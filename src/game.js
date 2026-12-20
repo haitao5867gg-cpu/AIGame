@@ -1698,6 +1698,12 @@ function createGame(cfg, dataDir) {
   function applyChapterClose(state, plan) {
     const idx = plan.idx;
     const entry = Object.assign({}, plan.entry, { toTurn: Math.max(plan.closedTurn, Number(state.turn) || 0) });
+    // 爽剧模式：章末战报（这一章战力涨了多少、清算了谁），并记下新一章的起点。
+    if (shuangMod.isShuang(state)) {
+      const cr = shuangMod.chapterReport(state.shuang, entry);
+      entry.report = cr.report;
+      state.shuang = cr.shuang;
+    }
     state.chapters = (Array.isArray(state.chapters) ? state.chapters : []).filter((c) => c && c.index !== idx).concat([entry]);
     const outline = state.outline && typeof state.outline === 'object' ? state.outline : { chapters: [] };
     const chapters = Array.isArray(outline.chapters) ? outline.chapters.slice() : [];

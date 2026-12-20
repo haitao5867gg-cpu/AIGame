@@ -1707,3 +1707,8 @@ p.narration.sys-msg.sys-ding{border-left-color:var(--sys-gold);color:#fff3cf!imp
 .settle-ep{color:#fff;font-size:14px;font-weight:700;letter-spacing:.02em;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .settle-head{flex-wrap:wrap}
 .turn-row-title{display:block;font-weight:700;color:var(--gold-2)}
+
+/* 爽剧模式：章末战报 */
+.chapter-report{border-color:rgba(255,211,106,.6)}
+.chapter-report .settle-title{color:var(--sys-gold)}
+.chapter-report-sum{margin-top:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,.1);color:rgba(230,247,255,.72);font-size:13px;line-height:1.7}

@@ -359,6 +359,11 @@ test('收章不占世界锁：写满 7 集后换章，章摘要进公开状态',
   assert.equal(st.chapters.length, 1);
   assert.equal(st.chapters[0].toTurn, 7);
   assert.equal(st.chapter.startTurn, 8);
+  const rep1 = st.chapters[0].report;
+  assert.ok(rep1 && rep1.powerTo >= rep1.powerFrom && rep1.levelTo >= 1);
+  assert.equal(st.shuang.chapterMark.power, rep1.powerTo);
+  // 章节回顾是公开的，战报也在里面
+  assert.ok((await g.getWorld(w.id)).chapters[0].report);
   assert.equal(st.turn, 7);
   assert.ok(st.shuang.level >= 2);
 });
