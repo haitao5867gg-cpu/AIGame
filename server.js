@@ -678,7 +678,8 @@ async function route(req, res, cfg, g, images, dataDir, access, player, runtime)
     const key = validClientId(cid) ? player.id + ':' + cid : null;
     const tracker = buildProgressFor(g);
     const exec = async () => {
-      if (key) tracker.start(key, dataDir, cfg.NARRATIVE_STYLE === 'v3');
+      // 爽剧模式的大纲在后台规划，进度条没有「规划大纲」这一步。
+      if (key) tracker.start(key, dataDir, cfg.NARRATIVE_STYLE === 'v3' && input.mode !== 'shuang');
       const hooks = key ? { onStage: (k) => tracker.stage(key, k), onProgress: (p) => tracker.progress(key, p) } : undefined;
       try {
         const run = () => g.buildWorld(input, hooks);

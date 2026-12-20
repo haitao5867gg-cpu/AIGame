@@ -37,6 +37,11 @@
       <div class="section-head"><h2>我的世界</h2><span id="shelf-count" class="section-sub"></span></div>
       <div id="world-list" class="world-list"></div>
     </section>
+    <section id="home-shuang" class="home-section home-shuang reveal">
+      <div class="section-head"><h2>爽剧模式 <span class="shuang-new">新</span></h2><span class="section-sub">末世 + 系统 · 像刷短剧一样爽，但主角是你</span></div>
+      <p class="shuang-pitch">绑定系统，一集一集变强，把踩过你的人挨个清算。每集三个选项，也可以自己写——想怎么爽就怎么爽。</p>
+      <div id="shuang-row" class="shuang-row"></div>
+    </section>
     <section id="home-doors" class="home-section reveal">
       <div class="section-head"><h2>推开一扇门</h2><span class="section-sub">点一扇门，用它的开头开一个新世界</span></div>
       <div id="door-row" class="door-row"></div>
@@ -56,7 +61,24 @@
   <!-- 新世界 -->
   <section id="view-new" class="view" hidden>
     <div class="bar"><button class="link" data-nav="#/">‹ 返回</button><h2>开新世界</h2></div>
-    <div class="form">
+    <div id="shuang-form" class="form shuang-form" hidden>
+      <div class="shuang-form-card">
+        <div class="shuang-form-tag" id="shuang-form-tag"></div>
+        <h3 id="shuang-form-title"></h3>
+        <p id="shuang-form-blurb"></p>
+      </div>
+      <div id="shuang-custom-wrap" hidden>
+        <label for="shuang-seed">你的开局（一句话）</label>
+        <textarea id="shuang-seed" rows="2" maxlength="200" placeholder="例如：全球高温，我有一台什么都能买的自动售货机"></textarea>
+      </div>
+      <label for="shuang-name">主角名字</label>
+      <input id="shuang-name" type="text" maxlength="12" placeholder="不填由 AI 起名">
+      <label for="shuang-extra">想加点什么（可不写）</label>
+      <input id="shuang-extra" type="text" maxlength="80" placeholder="比如：前女友嫌我穷跟了富二代；我想要个会吐槽的系统">
+      <button id="btn-shuang-create" class="btn primary" style="margin-top:14px">开播</button>
+      <button id="btn-shuang-back" class="link" type="button" style="margin-top:10px">换一个开局</button>
+    </div>
+    <div id="normal-form" class="form">
       <label for="seed">世界观（一句话）</label>
       <textarea id="seed" rows="3" placeholder="例如：蒸汽朋克长安，机关兽与占星术并存，皇城地下埋着永不停歇的锅炉……"></textarea>
       <div id="presets" class="presets"></div>
@@ -138,6 +160,7 @@
       </div>
       <div id="top-attrs" class="top-attrs"></div>
     </div>
+    <div id="sys-hud" class="sys-hud" hidden></div>
     <div id="bgm-bar" class="bgm-bar" hidden>
       <button type="button" id="bgm-prev" class="bgm-btn" aria-label="上一首">⏮&#xFE0E;</button>
       <button type="button" id="bgm-name" class="bgm-name" aria-label="正在播放的配乐，点开氛围设置"></button>
@@ -155,6 +178,7 @@
         <button id="btn-undo" class="undo-btn" hidden>↶ 撤回这一步</button>
         <button type="button" id="btn-compose" class="compose-fab" hidden>✎ 行动</button>
         <div class="composer">
+          <div id="sys-choices" class="sys-choices" hidden></div>
           <div class="composer-row">
             <textarea id="action-input" rows="2" enterkeyhint="send" autocomplete="off" placeholder="你要做什么？（Enter 发送，Shift+Enter 换行）"></textarea>
             <button type="button" id="btn-idea" class="btn idea-btn" aria-label="让 AI 根据当前场景想一个下一步" title="没主意？让 AI 根据当前场景想一个下一步，不满意再点一次">✦ 灵感</button>
@@ -185,6 +209,7 @@
 <script src="/js/atmosphere-audio.js"></script>
 <script src="/js/atmosphere.js"></script>
 <script src="/js/tts.js"></script>
+<script src="/js/shuang.js"></script>
 <script src="/js/game.js"></script>
 <script src="/js/panels.js"></script>
 <script src="/js/bgm-stats.js"></script>

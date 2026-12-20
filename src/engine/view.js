@@ -4,6 +4,7 @@ const { isInternalReject, computeOmen, computeDanger, cloneState } = require('./
 const { publicStats } = require('./stats.js');
 const npcs = require('../npcs.js');
 const outlineMod = require('../outline.js');
+const shuangMod = require('../shuang.js');
 
 // ---- 对外视图：apex / Key / 私有档案绝不出现在接口返回里 ----
 
@@ -64,6 +65,11 @@ function toPublicState(state) {
   out.danger = computeDanger(out);
   // 世界专属状态：附当前生效警戒 alerts / 阶名 rankName；老存档缺字段输出 []。
   out.stats = publicStats(out.stats);
+  // 爽剧模式：系统面板公开，导演账本（节奏计数、没还的账）是作者笔记，不公开。
+  if (out.shuang !== undefined) {
+    const pub = shuangMod.publicShuang(out);
+    if (pub) out.shuang = pub; else delete out.shuang;
+  }
   return out;
 }
 

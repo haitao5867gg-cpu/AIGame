@@ -40,7 +40,7 @@
     bd.hidden = false;
     bd.classList.remove('dim');
     if (typeof Sky !== 'undefined') Sky.start($('home-sky'));
-    if (!doorsRendered) { renderDoors(); doorsRendered = true; } // 门只渲染一次
+    if (!doorsRendered) { renderDoors(); renderShuangRow(); doorsRendered = true; } // 门和爽剧开局只渲染一次
     startHeroTyper();
     window.addEventListener('scroll', onHomeScroll, { passive: true });
     onHomeScroll();
@@ -183,6 +183,29 @@
   }
 
   // ---- 题材之门 ----
+  // ---- 爽剧模式入口：五个预设开局 + 自定义 ----
+  var shuangPick = null;     // 首页点了哪个开局（进新世界页时消费）
+  var shuangActive = null;   // 新世界页当前正在填的开局；null = 普通新世界
+  function renderShuangRow() {
+    var row = $('shuang-row');
+    if (!row || typeof Shuang === 'undefined') return;
+    row.textContent = '';
+    Shuang.OPENERS.forEach(function (o) {
+      var b = el('button', 'shuang-card' + (o.id === 'custom' ? ' custom' : ''));
+      b.type = 'button';
+      b.appendChild(el('span', 'shuang-card-glyph', o.glyph));
+      b.appendChild(el('span', 'shuang-card-tag', o.tag));
+      b.appendChild(el('span', 'shuang-card-title', o.title));
+      b.appendChild(el('span', 'shuang-card-blurb', o.blurb));
+      b.appendChild(el('span', 'shuang-card-go', o.id === 'custom' ? '自己写开局 ›' : '开播 ›'));
+      b.addEventListener('click', function () {
+        shuangPick = o;
+        location.hash = '#/new';
+      });
+      row.appendChild(b);
+    });
+  }
+
   function renderDoors() {
     var row = $('door-row');
     row.textContent = '';
@@ -267,7 +290,8 @@
 
       var tags = el('div', 'wc-tags');
       var gname = genreName(w.genre);
-      if (gname) tags.appendChild(el('span', 'wc-genre', gname));
+      if (w.shuang) tags.appendChild(el('span', 'wc-shuang', '爽剧'));
+      else if (gname) tags.appendChild(el('span', 'wc-genre', gname));
       if (w.adultMode) tags.appendChild(el('span', 'wc-adult', '18+'));
       var statusParts = [];
       if (!w.alive) statusParts.push('已终');
@@ -374,6 +398,19 @@
     bd.hidden = false;
     bd.classList.add('dim');
     if (typeof Sky !== 'undefined') Sky.start($('home-sky'));
+    // 爽剧模式：从首页点开局进来时换成爽剧的表单；直接进新世界页就是普通表单。
+    shuangActive = shuangPick;
+    shuangPick = null;
+    if ($('shuang-form')) {
+      $('shuang-form').hidden = !shuangActive;
+      $('normal-form').hidden = !!shuangActive;
+      if (shuangActive) {
+        $('shuang-form-tag').textContent = '爽剧模式 · ' + shuangActive.tag;
+        $('shuang-form-title').textContent = shuangActive.title;
+        $('shuang-form-blurb').textContent = shuangActive.blurb;
+        $('shuang-custom-wrap').hidden = shuangActive.id !== 'custom';
+      }
+    }
     if (!$('presets').childElementCount) renderPresets();
     if (!$('genre-row').childElementCount) renderGenres();
     if (homeDraft) {
@@ -428,6 +465,7 @@
   function setCreating(b, label) {
     $('creating').hidden = !b;
     $('btn-create').disabled = b;
+    if ($('btn-shuang-create')) $('btn-shuang-create').disabled = b;
     clearInterval(creatingTimer);
     creatingTimer = null;
     if (creatingWake) { try { creatingWake.release().catch(function () {}); } catch (_) {} creatingWake = null; }
@@ -480,16 +518,29 @@
   }
 
   async function createWorld() {
-    var seed = $('seed').value.trim();
-    if (!seed) { toast('请先写一句世界观'); return; }
-    var name = $('char-name').value.trim();
-    var appearance = $('char-appearance').value.trim();
-    var identity = $('char-identity').value.trim();
-    var body = { seed: seed, genre: selectedGenre };
+    var seed, name, appearance, identity, body;
+    if (shuangActive) {
+      // 爽剧模式：预设开局只传 opener；自定义开局必须写一句话。
+      var custom = shuangActive.id === 'custom';
+      seed = custom ? $('shuang-seed').value.trim() : shuangActive.title;
+      if (custom && !seed) { toast('请先写一句你的开局'); return; }
+      name = $('shuang-name').value.trim();
+      appearance = '';
+      identity = $('shuang-extra').value.trim();
+      body = { mode: 'shuang' };
+      if (custom) body.seed = seed; else body.opener = shuangActive.id;
+    } else {
+      seed = $('seed').value.trim();
+      if (!seed) { toast('请先写一句世界观'); return; }
+      name = $('char-name').value.trim();
+      appearance = $('char-appearance').value.trim();
+      identity = $('char-identity').value.trim();
+      body = { seed: seed, genre: selectedGenre };
+    }
     // 成人模式：勾选时已在 onAdultModeToggle 里确认过满 18 岁。
     var amRow = $('adult-mode-row');
     var amCb = $('adult-mode');
-    if (amRow && !amRow.hidden && amCb && amCb.checked) {
+    if (!shuangActive && amRow && !amRow.hidden && amCb && amCb.checked) {
       body.adultMode = true;
       body.confirm18 = true;
     }

@@ -130,7 +130,8 @@
     if (!p) return '—';
     if (p.kind === 'opening') return '开场';
     if (p.kind === 'rebirth') return '第 ' + (p.life || '?') + ' 世开场';
-    return p.turn != null ? '第 ' + p.turn + ' 回合' : '新回合';
+    var unit = (typeof Shuang !== 'undefined' && Shuang.on(currentState)) ? '集' : '回合';
+    return p.turn != null ? '第 ' + p.turn + ' ' + unit : '新' + unit;
   }
 
   function renderTurnNav() {
@@ -397,8 +398,9 @@
       (log || []).forEach(appendLogRecord);
       showPage(pages.length - 1, { keepScroll: true });
       renderPanel(state);
-      // 老世界 state.stats 为空：后台补设计，回来后写回并重画（先显示占位文案）。
-      if (!Array.isArray(state.stats) || state.stats.length === 0) {
+      if (typeof Shuang !== 'undefined') { Shuang.renderHud(state); Shuang.renderChoices(state); }
+      // 老世界 state.stats 为空：后台补设计，回来后写回并重画（先显示占位文案）。爽剧模式不用专属状态。
+      if ((!Array.isArray(state.stats) || state.stats.length === 0) && !(typeof Shuang !== 'undefined' && Shuang.on(state))) {
         api('/api/worlds/' + encodeURIComponent(id) + '/stats')
           .then(function (data) {
             if (id !== currentWorldId || !currentState) return; // 已切走别世界，丢弃过期响应
@@ -455,7 +457,9 @@
     var atmosphereOptions = arguments[1];
     $('g-title').textContent = (s.bible && s.bible.title) || '无限世界';
     $('g-life').textContent = '第 ' + s.life + ' 世';
-    $('g-turn').textContent = '第 ' + s.turn + ' 回合';
+    var isShuang = typeof Shuang !== 'undefined' && Shuang.on(s);
+    $('g-turn').textContent = '第 ' + s.turn + (isShuang ? ' 集' : ' 回合');
+    if ($('view-game')) $('view-game').classList.toggle('shuang-world', isShuang);
     // 手机：顶栏让给回合切换和常用按钮，世界名挪到顶栏下面这一行（不常驻）。
     $('g-subtitle').textContent = ((s.bible && s.bible.title) || '无限世界') + ' · 第 ' + s.life + ' 世';
     var loc = s.location || (s.bible && s.bible.start && s.bible.start.place) || '—';
@@ -469,7 +473,7 @@
       gc.hidden = !s.chapter;
       if (s.chapter) gc.textContent = '第 ' + s.chapter.index + ' 章' + (s.chapterTitle ? ' · ' + s.chapterTitle : '');
     }
-    var isV3 = !!s.chapter;
+    var isV3 = !!s.chapter && !isShuang; // 爽剧模式固定用快写，不显示写作模式入口
     // 成人模式世界：写作模式换成「模型设置」（思考强度 / 发挥），两者都是在调写正文的参数，只留一个。
     var isAdult = s.adultMode === true;
     if ($('menu-writing')) $('menu-writing').hidden = !isV3 || isAdult;
@@ -780,6 +784,7 @@
     block.text += text;
     var paras = splitByBlankLines(block.text);
     renderParagraphs(block.wrap, paras.length ? paras : ['']);
+    if (typeof Shuang !== 'undefined' && Shuang.on(currentState)) Shuang.decorate(block.wrap);
     // 流式期间不自动滚动：读者已从行动行开头往下读，跟随到底只会把旧内容顶上去。
   }
 
@@ -805,6 +810,7 @@
       wrap.appendChild(bd);
     }
     pageTarget().appendChild(wrap);
+    if (typeof Shuang !== 'undefined' && Shuang.on(currentState)) Shuang.decorate(wrap);
     var turn = attachTurnButton(wrap, paras, currentVoiceHints);
     return { paras: paras, hints: currentVoiceHints, wrap: wrap, turn: turn };
   }
@@ -887,6 +893,10 @@
       appendNarration(rec.narration, rec.badges || [], logSceneId, logSceneCap);
     }
     if (rec.settlement) appendSettlementCard(rec.settlement);
+    if (rec.shuang && typeof Shuang !== 'undefined') {
+      var logCard = Shuang.settleCard(rec.shuang);
+      if (logCard) pageTarget().appendChild(logCard);
+    }
     if (rec.death) appendDivider('第 ' + rec.life + ' 世 · 终');
   }
 
@@ -1177,15 +1187,18 @@
   function readPanelTab() {
     try {
       var v = localStorage.getItem('panelTab');
+      if (v === 'sys' && typeof Shuang !== 'undefined' && Shuang.on(currentState)) return v;
       for (var i = 0; i < PANEL_TABS.length; i++) {
         if (PANEL_TABS[i].key === v) return v;
       }
     } catch (_) {}
+    // 爽剧模式的世界默认先看系统面板。
+    if (typeof Shuang !== 'undefined' && Shuang.on(currentState)) return 'sys';
     return 'char';
   }
 
   function activatePanelTab(key) {
-    if (!panelPanes[key]) key = 'char';
+    if (!panelPanes[key]) key = panelPanes.sys ? 'sys' : 'char';
     for (var i = 0; i < panelTabButtons.length; i++) {
       var b = panelTabButtons[i];
       b.setAttribute('aria-selected', b.getAttribute('data-tab') === key ? 'true' : 'false');
@@ -1343,7 +1356,8 @@
     card.appendChild(avatar);
     var meta = el('div', 'char-meta');
     meta.appendChild(el('div', 'char-name', (s.character && s.character.name) || '无名旅人'));
-    meta.appendChild(el('div', 'char-sub', '第 ' + (s.life || 0) + ' 世 · 第 ' + (s.turn || 0) + ' 回合'));
+    var panelShuang = typeof Shuang !== 'undefined' && Shuang.on(s);
+    meta.appendChild(el('div', 'char-sub', panelShuang ? '宿主 · 第 ' + (s.turn || 0) + ' 集' : '第 ' + (s.life || 0) + ' 世 · 第 ' + (s.turn || 0) + ' 回合'));
     var origins = Array.isArray(s.origins) ? s.origins : [];
     var origin = (s.character && s.character.origin) || null;
     var badges = el('div', 'char-badges');
@@ -1375,7 +1389,7 @@
     // ---- 四个标签 ----
     var tabsNav = el('nav', 'panel-tabs');
     tabsNav.setAttribute('role', 'tablist');
-    PANEL_TABS.forEach(function (t) {
+    (panelShuang ? [{ key: 'sys', label: '系统' }].concat(PANEL_TABS) : PANEL_TABS).forEach(function (t) {
       var b = el('button', 'panel-tab', t.label);
       b.type = 'button';
       b.setAttribute('role', 'tab');
@@ -1387,16 +1401,26 @@
     });
     panel.appendChild(tabsNav);
 
+    // ---- 系统页（只有爽剧模式的世界有） ----
+    if (panelShuang) {
+      var sysPane = el('section', 'panel-pane');
+      sysPane.setAttribute('data-pane', 'sys');
+      sysPane.appendChild(Shuang.renderPane(s));
+      panelPanes.sys = sysPane;
+      panel.appendChild(sysPane);
+    }
+
     // ---- 角色页 ----
     var charPane = el('section', 'panel-pane');
     charPane.setAttribute('data-pane', 'char');
+    if (panelShuang) charPane.classList.add('shuang-char'); // 爽剧模式：强弱看系统面板，这里不显示六项基础属性和专属状态
     panelPanes.char = charPane;
-    charPane.appendChild(el('div', 'pane-h', '状态'));
+    charPane.appendChild(el('div', 'pane-h shuang-hide', '状态'));
     var statList = el('div', 'stat-list');
     statList.id = 'stat-list';
     renderStatList(statList, stats);
     charPane.appendChild(statList);
-    charPane.appendChild(el('div', 'pane-h', '基础属性'));
+    charPane.appendChild(el('div', 'pane-h shuang-hide', '基础属性'));
     var attrVals = ATTRS.map(function (a) { return Number(attrs[a]) || 0; });
     var attrScale = Math.max(15, Math.max.apply(null, attrVals) + 2);
     var attrRadar = el('div', 'attr-radar');
@@ -1779,6 +1803,7 @@
     holdWakeLock(b);
     $('btn-send').disabled = b;
     $('btn-idea').disabled = b || ideaLoading;
+    if (typeof Shuang !== 'undefined') Shuang.setChoicesBusy(b);
     $('pending').hidden = !b;
     clearInterval(pendingTimer);
     pendingTimer = null;
@@ -1915,6 +1940,14 @@
     }
     var narr = appendNarration(res.narration, resBadges, sceneId, sceneCap);
     if (res.settlement) appendSettlementCard(res.settlement);
+    if (typeof Shuang !== 'undefined') {
+      if (res.shuang) {
+        var liveCard = Shuang.settleCard(res.shuang, { animate: true });
+        if (liveCard) pageTarget().appendChild(liveCard);
+      }
+      Shuang.renderHud(res.state, { animate: true });
+      Shuang.renderChoices(res.state);
+    }
     showPage(pages.length - 1, { keepScroll: true }); // 写完时玩家若翻去了旧回合，带回这一回合
     renderPanel(res.state);
     fetchProfile(); // 每回合刷新跨世界玩家画像（失败静默）

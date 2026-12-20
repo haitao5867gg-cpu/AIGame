@@ -10,6 +10,8 @@ const profiles = require('./profiles.js');
 // 命名成 npcModule：buildTurnMessages / worldBibleText 内部另有局部变量 npcs（bible 的 NPC 数组），
 // 避免遮蔽这里的模块引用。
 const npcModule = require('./npcs.js');
+// 爽剧模式（state.shuang）：纯函数模块，提供这一模式的写作准则、导演节拍和记账规则。
+const shuang = require('./shuang.js');
 
 // 第 5 节：所有 prompt 模板 + JSON 解析。
 // 只组装字符串 / 消息数组，是纯函数：不联网、不读写文件、不调用引擎。
@@ -1080,7 +1082,7 @@ function buildSuggestMessages(state, opts) {
     '· 不要和【已经给过的建议】重复或换个说法重复；',
     '· 只输出一个 JSON 对象：{"suggestions":["…","…","…"]}。',
   ];
-  const suggestNote = genreNote(SUGGEST_NOTES, s);
+  const suggestNote = shuang.isShuang(s) ? shuang.SUGGEST_NOTE : genreNote(SUGGEST_NOTES, s);
   if (suggestNote) systemLines.splice(systemLines.length - 1, 0, '· ' + suggestNote);
   if (useProfile) {
     systemLines.splice(
@@ -1189,7 +1191,8 @@ function buildOutlineMessages(state, opts) {
     user.push(section('已经发生的故事（读者都读过）', history));
     user.push('这是一个已经开始的故事：大纲要从眼下接着规划，第 1 张章卡就是正在进行的这一章，不要推翻已经发生的事。');
   }
-  const note = genreNote(OUTLINE_NOTES, s);
+  if (shuang.isShuang(s)) user.splice(3, 0, section('系统、清算名单与灾变时间表（作者笔记）', shuang.notesText(s)));
+  const note = shuang.isShuang(s) ? shuang.OUTLINE_NOTE : genreNote(OUTLINE_NOTES, s);
   return [
     { role: 'system', content: note ? OUTLINE_RULES + '\n' + note : OUTLINE_RULES },
     { role: 'user', content: user.join('\n\n') },
@@ -1291,7 +1294,72 @@ function protagonistHints(state) {
 }
 
 // ctx = { action, history, card, outline, chapterTurn, adult, timeSkip, plan, dueThreads }
+// 爽剧模式的任务书：同样五段，但「怎么写」换成短剧节拍——系统面板、清算名单、这一集的爽点和结尾钩子。
+function buildShuangWriterMessages(state, ctx) {
+  const s = state || {};
+  const c = ctx || {};
+  const b = s.bible || {};
+  const hero = (s.character && s.character.name) || '主角';
+  const title = b.title || '无题';
+  const card = c.card || null;
+  const chapterTurn = Number.isSafeInteger(c.chapterTurn) && c.chapterTurn >= 1 ? c.chapterTurn : 1;
+  const nextTurn = (Number(s.turn) || 0) + 1;
+  const action = String(c.action == null ? '' : c.action) || '（读者没有写，顺着眼下的局面让主角主动出手）';
+  const brief = shuang.directorBrief(s, { nextTurn, chapterTurn, timeSkip: c.timeSkip });
+  const system = shuang.writerSystem(s, { intimacy: INTIMACY_COMMON + '\n' + (c.adult ? INTIMACY_ADULT_ON : INTIMACY_ADULT_OFF) });
+
+  const one = ['剧名《' + title + '》，现在写第 ' + nextTurn + ' 集' + (card && card.title ? '（第 ' + card.index + ' 章《' + card.title + '》）' : '') + '。'];
+  one.push('读者这回合的行动：' + action);
+  one.push('这一集就要写出这个行动的结果，700~1000 字，写到钩子就停。');
+  if (c.timeSkip) one.push('这一集是时间跳跃：从此刻起过去' + (c.timeSkip.label || '一段时间') + '，读者对这段时间的打算是「' + (c.timeSkip.plan || '按眼下的日子发育') + '」。先用几句话概写这段日子，把积累结算清楚，再落到跳跃结束时一个具体的、让人眼热的时刻。可以写到 1100 字。');
+
+  const two = [];
+  if (card) {
+    const route = [];
+    if (card.goal) route.push('本章目标：' + card.goal);
+    if (card.beats && card.beats.length) route.push('可能的推进：' + card.beats.join('；'));
+    if (card.end) route.push('可能的终点：' + card.end);
+    if (card.avoid && card.avoid.length) route.push('本章先不揭：' + card.avoid.join('；'));
+    if (route.length) two.push('本章可能的走向（建议，不是必须；读者走偏了以读者为准）：\n' + route.join('\n'));
+  }
+  if (brief.enemies) two.push(brief.enemies);
+  if (brief.tropes) two.push('这类故事的名场面素材（读者的行动碰得上时取用，写过的不重复）：\n' + brief.tropes);
+  if (brief.doom) two.push(brief.doom);
+  const threads = Array.isArray(s.threads) ? s.threads : [];
+  if (threads.length) two.push('还没解开的悬念：' + threads.join('；'));
+  const visible = String((c.history && c.history.text) || '') + '\n' + Object.values(b.prologue || {}).join('\n') + '\n' + ((b.start && b.start.situation) || '');
+  const facts = splitFacts(s.facts, visible);
+  if (facts.unseen.length) two.push('背景设定（读者还不知道，第一次写进正文时要让主角当场得知或想起）：' + facts.unseen.join('；'));
+  if (Array.isArray(b.rules) && b.rules.length) two.push('世界规则：' + b.rules.join('；'));
+
+  const names = presentNpcNames(s, c.action, c.history);
+  const three = [];
+  const npcCtx = npcModule.npcPromptContext(s, c.action);
+  if (npcCtx) three.push(npcCtx);
+  const voices = npcVoiceLines(s, names.length ? names : null);
+  if (voices.length) three.push('说话的腔调和对主角的态度：\n' + voices.join('\n'));
+  const heroVoice = s.character && typeof s.character.voice === 'string' ? s.character.voice.trim() : '';
+  if (heroVoice) three.push('主角' + hero + '说话：' + heroVoice + '。读者没写主角说什么时，按这个腔调让主角开口——话少、有分量。');
+
+  const four = ['此刻：' + timePlaceText(s), brief.panel];
+
+  const user = [
+    section('前情（读者都看过，按时间顺序）', (c.history && c.history.text) || (b.start && b.start.situation) || '（故事刚开始）'),
+    section('二、故事到这里', two.join('\n') || '（没有需要特别交代的）'),
+    section('三、相关的人', three.join('\n') || '（按前情）'),
+    section('四、主角的系统面板（数值以这里为准）', four.join('\n')),
+    section('五、这一集的节拍', brief.beats.map((x, i) => (i + 1) + '. ' + x).join('\n')),
+    section('六、收在哪里', brief.ending),
+    section('一、这一集要写什么', one.join('\n')),
+  ].join('\n\n');
+  return [
+    { role: 'system', content: system },
+    { role: 'user', content: user },
+  ];
+}
+
 function buildWriterMessages(state, ctx) {
+  if (shuang.isShuang(state)) return buildShuangWriterMessages(state, ctx);
   const s = state || {};
   const c = ctx || {};
   const b = s.bible || {};
@@ -1472,6 +1540,7 @@ function buildLedgerMessages(state, ctx) {
     ledgerFormat(),
     LEDGER_EXTRA,
     normalizeGenre(s.genre) === 'xuanhuan' ? XIANXIA_LEDGER : '',
+    shuang.isShuang(s) ? shuang.ledgerRules(s) : '',
     plan.opening ? '本回合需要开启事件：按正文给出 event。' : '',
     plan.settling ? '本回合需要结算事件：按正文里主角的应对给出 event_check。' : '',
     c.timeSkip ? '本回合是时间跳跃：给出 landing_period（跳跃结束时的时段：清晨 / 午后 / 黄昏 / 深夜），time_passes 不起作用。' : '',
@@ -1488,6 +1557,7 @@ function buildLedgerMessages(state, ctx) {
     section('时与地（写正文之前）', timePlaceText(s)),
     card ? section('本章卡', '第 ' + card.index + ' 章《' + (card.title || '') + '》，可能的推进：' + (card.beats || []).join('；') + '；可能的终点：' + (card.end || '')) : '',
     xianxiaEdgeLedgerText(s) ? section('主角的金手指（作者笔记，只用来对照正文记账）', xianxiaEdgeLedgerText(s)) : '',
+    shuang.isShuang(s) ? section('系统面板与清算名单（写正文之前；任务、技能、人名以这里为准）', shuang.ledgerPanel(s)) : '',
     section('读者这回合的行动', String(c.action || '（未填写）')),
     section('正文', String(c.prose || '')),
   ].filter(Boolean).join('\n\n');
@@ -1532,7 +1602,7 @@ function buildNextChapterMessages(state, ctx) {
     '规则：从上一章的承接点接着写；读者实际走出来的方向是真的，不要强行拉回原来的计划，原计划里的后续章卡只作参考；',
     '卷节拍表里已经发生的拍就往下推进；该收的伏笔安排在这一章收掉；章卡只写读者能感知的信号，不写作者的内部真相；节点是建议不是必须；一章大约 4~6 回合。',
     '只输出一张章卡 JSON：{"title":"≤10 字","goal":"本章戏剧目标","start":"起点情形","beats":["2~4 个可能的推进节点"],"end":"可能的终点","question":"章末留给读者的问题","avoid":["本章不要做的事，≤3 条"]}',
-    genreNote(OUTLINE_NOTES, s),
+    shuang.isShuang(s) ? shuang.OUTLINE_NOTE : genreNote(OUTLINE_NOTES, s),
   ].filter(Boolean).join('\n');
   const chapters = (Array.isArray(s.chapters) ? s.chapters : [])
     .map((ch) => '第 ' + ch.index + ' 章《' + (ch.title || '') + '》：' + (ch.summary || '') + (ch.bridge ? '（承接：' + ch.bridge + '）' : ''))
@@ -1547,6 +1617,7 @@ function buildNextChapterMessages(state, ctx) {
     section('最近的正文', chapterRecordsText(c.recentRecords) || '（无）'),
     section('还没解开的线索', (Array.isArray(s.threads) ? s.threads : []).join('；') || '无'),
     edgeOf(s) ? section('主角的金手指（作者笔记）', edgeNotesText(edgeOf(s))) : '',
+    shuang.isShuang(s) ? section('系统、清算名单与灾变时间表（作者笔记）', shuang.notesText(s)) : '',
     (c.dueThreads && c.dueThreads.length) ? section('该在下一章收掉的伏笔', c.dueThreads.join('；')) : '',
     later ? section('原计划里的后续章卡（参考）', later) : '',
     '请规划第 ' + nextIndex + ' 章。',
@@ -1562,11 +1633,40 @@ function parseJson(text) {
   const start = s.indexOf('{');
   const end = s.lastIndexOf('}');
   if (start < 0 || end <= start) return null;
+  const body = s.slice(start, end + 1);
   try {
-    return JSON.parse(s.slice(start, end + 1));
+    return JSON.parse(body);
   } catch (_) {
-    return null;
+    // 模型偶尔在字符串里直接换行（比如开场戏里单独成行的系统提示），或在最后一项后面多一个逗号：修一下再试。
+    try {
+      return JSON.parse(repairJsonText(body));
+    } catch (_e) {
+      return null;
+    }
   }
+}
+
+// 把 JSON 字符串值里的裸换行 / 制表符转义，去掉 } ] 前多余的逗号。只在第一次解析失败时用。
+function repairJsonText(body) {
+  let out = '';
+  let inStr = false;
+  let esc = false;
+  for (let i = 0; i < body.length; i++) {
+    const ch = body[i];
+    if (inStr) {
+      if (esc) { esc = false; out += ch; continue; }
+      if (ch === '\\') { esc = true; out += ch; continue; }
+      if (ch === '"') { inStr = false; out += ch; continue; }
+      if (ch === '\n') { out += '\\n'; continue; }
+      if (ch === '\r') continue;
+      if (ch === '\t') { out += '\\t'; continue; }
+      out += ch;
+      continue;
+    }
+    if (ch === '"') inStr = true;
+    out += ch;
+  }
+  return out.replace(/,(\s*[}\]])/g, '$1');
 }
 
 module.exports = {
