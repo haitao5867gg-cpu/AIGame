@@ -308,6 +308,31 @@ function findByName(list, name) {
   return list.find((x) => x.name === n) || list.find((x) => x.name.includes(n) || n.includes(x.name)) || null;
 }
 
+// 任务标题的模糊匹配：记账模型常把标题写得和面板里的差几个字。先按名字包含，再按二字组重合度（≥ 一半）。
+function findTask(tasks, title) {
+  const t = str(typeof title === 'string' ? title : (title && title.title), 20);
+  if (!t) return null;
+  const direct = tasks.find((x) => x.title === t) || tasks.find((x) => x.title.includes(t) || t.includes(x.title));
+  if (direct) return direct;
+  const grams = (s) => { const c = s.replace(/[^\u4e00-\u9fff0-9A-Za-z]/g, ''); const g = new Set(); for (let i = 0; i + 2 <= c.length; i++) g.add(c.slice(i, i + 2)); return g; };
+  const a = grams(t);
+  if (a.size < 2) return null;
+  let best = null;
+  let bestScore = 0;
+  for (const x of tasks) {
+    const b = grams(x.title);
+    if (!b.size) continue;
+    let hit = 0;
+    for (const g of a) if (b.has(g)) hit++;
+    const score = hit / Math.min(a.size, b.size);
+    if (score > bestScore) { bestScore = score; best = x; }
+  }
+  return bestScore >= 0.5 ? best : null;
+}
+
+const TASK_STALE_TURNS = 6; // 发布超过这么多集还没动静的任务自动作废，面板上不堆旧任务
+const LEVEL_GROWTH = 3;     // 每升一级，四项属性各自至少涨这么多（系统的固定成长）
+
 // ---- 记账入账 ----
 // prev = 回合前的 state.shuang；raw = 记账模型给的 sys 段；ctx = { turn, timeSkip }
 // 返回 { shuang, gains }：shuang 是新的私有数据，gains 是这一集的公开结算（也存进事件记录）。
@@ -364,15 +389,16 @@ function applyLedger(prev, raw, ctx) {
 
   // 任务：先结算完成 / 作废的，再接新的（同时最多 3 个）。
   for (const t of Array.isArray(r.tasks_done) ? r.tasks_done : []) {
-    const old = findByName(sh.tasks.map((x) => ({ name: x.title, ref: x })), typeof t === 'string' ? t : (t && t.title));
+    const old = findTask(sh.tasks, t);
     if (!old) continue;
-    sh.tasks = sh.tasks.filter((x) => x !== old.ref);
-    gains.tasksDone.push({ title: old.ref.title, reward: old.ref.reward });
+    sh.tasks = sh.tasks.filter((x) => x !== old);
+    gains.tasksDone.push({ title: old.title, reward: old.reward });
   }
   for (const t of Array.isArray(r.tasks_drop) ? r.tasks_drop : []) {
-    const old = findByName(sh.tasks.map((x) => ({ name: x.title, ref: x })), typeof t === 'string' ? t : (t && t.title));
-    if (old) sh.tasks = sh.tasks.filter((x) => x !== old.ref);
+    const old = findTask(sh.tasks, t);
+    if (old) sh.tasks = sh.tasks.filter((x) => x !== old);
   }
+  sh.tasks = sh.tasks.filter((x) => turn - int(x.turn, 0) < TASK_STALE_TURNS);
   for (const t of Array.isArray(r.tasks_add) ? r.tasks_add : []) {
     const task = normTask(t, turn);
     if (!task || sh.tasks.some((x) => x.title === task.title)) continue;
@@ -398,8 +424,9 @@ function applyLedger(prev, raw, ctx) {
     e.hits = int(e.hits, 0) + 1;
     e.note = str(h.note, 24) || e.note;
     e.turn = turn;
-    if (e.status !== 'done') e.status = kind;
-    gains.enemies.push({ name: e.name, how: str(h.how, 4) || (kind === 'done' ? '清算' : '打脸'), note: e.note, done: e.status === 'done' });
+    const wasDone = e.status === 'done';
+    if (!wasDone) e.status = kind;
+    gains.enemies.push({ name: e.name, how: str(h.how, 4) || (kind === 'done' ? '清算' : '打脸'), note: e.note, done: e.status === 'done', fresh: !wasDone });
   }
   const dir = isObj(sh.director) ? sh.director : { since: 0, bigSince: 0, recent: [], slights: [], hooks: [] };
   let slights = (Array.isArray(dir.slights) ? dir.slights : []).filter((s) => isObj(s) && s.who);
@@ -489,6 +516,16 @@ function applyLedger(prev, raw, ctx) {
     sh.exp = 0;
     gains.levelUp = { from: sh.level - ups, to: sh.level };
   }
+  // 升级的固定成长：每升一级四项属性各自至少 +3；正文给得少就由系统补齐（结算卡会显示）。
+  if (ups > 0) {
+    for (const a of ATTRS) {
+      const got = int(gains.attrs[a], 0);
+      const need = LEVEL_GROWTH * ups;
+      if (got < need) { sh.attrs[a] = int(sh.attrs[a], ATTR_START) + (need - got); gains.attrs[a] = need; }
+    }
+  }
+  // 清算了名单上的人、或一口气连升两级以上：一定是大爽点。
+  if (gains.enemies.some((e) => e.done && e.fresh) || ups >= 2) thrill = 3;
   const gainedSomething = used > 0 || gains.skills.length > 0 || gains.stock.length > 0 || gains.allies.length > 0;
   // 升级了而记账把升级前的经验原样抄了回来（正文没写新一级的经验）：按 0 算，不把旧经验带进新的一级。
   const rawExp = num(panel.exp);
@@ -527,6 +564,7 @@ function applyLedger(prev, raw, ctx) {
   const recent = (Array.isArray(dir.recent) ? dir.recent : []).concat(beat ? [beat] : []).slice(-4);
   const hooks = (Array.isArray(dir.hooks) ? dir.hooks : []).concat(hook ? [hook] : []).slice(-3);
   sh.director = {
+    enemySince: gains.enemies.length ? 0 : int(dir.enemySince, 0) + 1,
     lastChars: int(c.chars, 0),
     lvSince: ups > 0 ? 0 : int(dir.lvSince, 0) + 1,
     dayTurns: c.dayChanged ? 0 : int(dir.dayTurns, 0) + 1,
@@ -668,7 +706,7 @@ const WRITER_RULES = [
   '4b. 场面要大，别写成邻里口角：争的是整仓的物资、一栋楼、一个据点、一条命；小人可以拿小事挑衅，主角的回击和收获必须是大的、看得见的。',
   '5. 主角不吃哑巴亏：对头可以嚣张、可以人多，但这一集结束时占便宜的必须是主角。真要写主角受挫，只能写成结尾的钩子，下一集就还回去。',
   '6. 系统是主角独有的：系统提示单独成行，写成【叮！……】或【系统：……】，口吻按任务书里的设定。每集 2~5 条，只在要紧处出现，别连刷一长串：同类的收获合并成一条，一条里最多列三四样，挑最值钱、数量最吓人的写（【收纳完成：冻肉 3 吨、大米 5 吨、矿泉水 2000 桶……共计 12 吨】）。系统的设定前后一致（说了无限仓库就别再写剩余空间）。',
-  '7. 每集至少一样实打实的收益，写进系统提示里，带数字：属性、技能、成批的物资、据点设施、新的同伴、系统货币——哪怕这一集读者只是在说话、在等。所有数值从任务书的面板接着往上写，变了就写出新值（【力量 +3：12→15】【经验 +60：90/100】）；升一级要的经验按面板，一集最多升一级，升级后经验从 0 重新攒；不要写「战力」的数字（面板会自己算）。',
+  '7. 每集至少一样实打实的收益，写进系统提示里，带数字：属性、技能、成批的物资、据点设施、新的同伴、系统货币——哪怕这一集读者只是在说话、在等。所有数值从任务书的面板接着往上写，变了就写出新值（【力量 +3：12→15】【经验 +60：90/100】）；升一级要的经验按面板，一集最多升一级，升级后经验从 0 重新攒；每升一级，系统固定给四项属性各 +3（写进升级提示里，另外的奖励再加）；不要写「战力」的数字（面板会自己算）。',
   '8. 变强要看得见：数值涨了，马上用一件具体的事比出来——以前搬不动的现在单手拎，以前要躲的现在一脚踹飞；别人为半瓶水拼命，主角的仓库按吨算。',
   '9. 对头要让人来气：嘴脸具体（抢功、克扣、当众羞辱、翻脸不认人），台词嚣张但像真人说的；挨了收拾之后的狼狈也要具体。',
   '10. 时间走得快：眼前的事办完了、接下来没有要紧的戏，就用一句话把时间往前推（「当天夜里」「第三天一早」），直接落到下一个有戏的时刻；准备、赶路、等待不展开写。时间、地点和前文连贯。',
@@ -769,6 +807,27 @@ function directorBrief(state, ctx) {
   else if (since >= 1 && turn > 1) must = '上一集只有铺垫、没有痛快的爽点：这一集必须把结果当场兑现，不许再只留悬念。';
   beats.push('这一集的爽点，从下面挑最贴合读者行动的一种来写（最近用过的是：' + (avoid.map((k) => BEATS[k].name).join('、') || '无') + '，别重复）：\n· ' + menu);
 
+  // 同一种爽点连着用了两集：点名换掉。
+  if (recent.length >= 2 && recent[recent.length - 1] === recent[recent.length - 2] && BEATS[recent[recent.length - 1]]) {
+    beats.push('最近两集的主爽点都是「' + BEATS[recent[recent.length - 1]].name + '」，读者要腻了：这一集换一种（上面三种里挑），不要再以「' + BEATS[recent[recent.length - 1]].name + '」为主。');
+  }
+
+  // 清算名单要一直在动：先弱后强，好几集没人付代价就把下一个送到主角面前。
+  const openEnemies = sh.enemies.filter((e) => e.status !== 'done').sort((a, b) => (a.tier - b.tier) || (int(a.hits, 0) - int(b.hits, 0)));
+  const reachable = openEnemies.filter((e) => e.tier < 3 || turn > 12 || openEnemies.every((x) => x.tier >= 3));
+  const target = reachable[0] || null;
+  const enemySince = int(dir.enemySince, 0);
+  let enemyHook = '';
+  if (target && turn >= 2) {
+    const who = '【' + target.name + '】（' + (target.role || '清算名单上的人') + '——' + target.grudge + '）';
+    if (enemySince >= 4) {
+      beats.push('清算名单已经 ' + enemySince + ' 集没人付出代价了。这一集顺着读者的行动把' + who + '带到主角面前（他自己找上门、被主角撞见、或有人把他押来），并让他当众栽一次；读者要是正忙别的，就让他在读者做的这件事里撞上来。');
+    } else if (enemySince >= 2) {
+      enemyHook = '清算名单上的' + who + '好几集没露面了：这一集的钩子优先让他出场（找上门、被主角撞见、或有人带来他的消息），下一集好算账。';
+      beats.push('如果' + '【' + target.name + '】这一集在场，就让他当众付出代价。');
+    }
+  }
+
   // 任务。
   if (!sh.tasks.length) {
     beats.push('主角手上没有系统任务：这一集里（通常在结尾前）让系统顺着读者正在做的事发布一个新任务，写明目标和具体奖励；任务只是诱惑，不是命令。');
@@ -790,6 +849,7 @@ function directorBrief(state, ctx) {
   const hookList = [HOOKS[hookIdx], HOOKS[(hookIdx + 3) % HOOKS.length], HOOKS[(hookIdx + 5) % HOOKS.length]];
   const ending = '停在钩子上，让人非看下一集不可。可以用（挑贴合眼下局面的一种，或自己想更好的）：\n· ' + hookList.join('\n· ')
     + (usedHooks ? '\n最近几集的结尾是：' + usedHooks + '。换个花样，别重复。' : '')
+    + (enemyHook ? '\n' + enemyHook : '')
     + '\n钩子只是把下一个麻烦或诱惑送到主角面前，怎么应对留给读者下一集决定。';
 
   // 时间：离下一个灾变节点还远、这一天已经写了好几集，就提醒把时间往前推。
@@ -819,7 +879,7 @@ function ledgerRules(state) {
     ' "panel":{"level":' + sh.level + ',"exp":' + sh.exp + ',"attrs":{' + ATTRS.map((a) => '"' + a + '":' + sh.attrs[a]).join(',') + '},"points":' + sh.points + '}（正文结束时系统面板的最新数值：等级、这一级已有的经验、四项属性、' + sh.system.currency + '。正文里系统提示写了新值的照抄新值——比如【敏捷 +4：10→14】就把敏捷写成 14，花掉或赚到' + sh.system.currency + '就写剩下的数；正文没提到的项照抄这里的原值。主角自己把点数加到属性上也算），',
     ' "skills_add":[{"name":"≤8 字","grade":"F|E|D|C|B|A|S|SS|SSS","desc":"≤30 字"}]（新学会的技能；已有技能升品也写在这里，给新品级），',
     ' "tasks_add":[{"title":"≤12 字","goal":"≤40 字","reward":"≤30 字"}]（系统新发布的任务，照正文写），',
-    ' "tasks_done":["已完成任务的标题，和面板里的一致"],"tasks_drop":["作废的任务标题"],',
+    ' "tasks_done":["已完成任务的标题，照抄面板里「进行中的任务」的标题"]（正文里系统宣布任务完成、或任务的目标明显已经达成，都要记）,"tasks_drop":["作废、过期或被新任务取代的任务标题"],',
     ' "enemy_hits":[{"name":"清算名单里的名字","how":"打脸|重创|跪服|清算","note":"≤20 字，他这回怎么栽的"}]（只记这一集正文里亲自出场、并且当场吃了瘪或付了代价的人，正文里没出场的人不要记；彻底收拾掉——死了、废了、跪地认主、再也翻不了身——才写 跪服 或 清算），',
     ' "enemy_add":[{"name":"≤8 字","role":"≤14 字","grudge":"≤40 字","tier":1~3}]（正文里新出现的、明摆着要和主角作对的人），',
     ' "slights":[{"who":"名字","what":"≤24 字"}]（这一集里有人给了主角气受、而主角还没还回去的），',

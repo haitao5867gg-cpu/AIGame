@@ -86,9 +86,9 @@ test('记账入账：面板数值以正文为准，只涨不跌，战力跟着�
   const s2 = r.shuang;
   assert.equal(s2.level, 2);
   assert.equal(s2.exp, 30);
-  assert.deepEqual(s2.attrs, { 力量: 15, 敏捷: 10, 体质: 12, 精神: 10 }); // 敏捷不许跌
+  assert.deepEqual(s2.attrs, { 力量: 15, 敏捷: 13, 体质: 13, 精神: 13 }); // 不许跌；升一级每项至少 +3
   assert.equal(s2.points, 80);
-  assert.deepEqual(r.gains.attrs, { 力量: 5, 体质: 2 });
+  assert.deepEqual(r.gains.attrs, { 力量: 5, 敏捷: 3, 体质: 3, 精神: 3 });
   assert.deepEqual(r.gains.levelUp, { from: 1, to: 2 });
   assert.equal(r.gains.tasksDone[0].title, '第一桶金');
   assert.equal(s2.tasks.length, 1);
@@ -114,7 +114,8 @@ test('记账入账：离谱数值被约束，空记账也不坏', () => {
   assert.ok(r.shuang.attrs['力量'] <= 10 + 20);
   assert.equal(r.shuang.points, 0);
   assert.equal(r.gains.beat, '');
-  assert.ok(r.gains.thrill <= 1);
+  assert.equal(r.gains.thrill, 3); // 连升两级算大爽点
+  assert.ok(shuang.applyLedger(sh, { beat: 'nope', thrill: 9 }, { turn: 3 }).gains.thrill <= 1); // 没有合法爽点类型时最多 1
   const e = shuang.applyLedger(sh, undefined, { turn: 1 });
   assert.equal(e.shuang.level, 1);
   assert.ok(e.gains.exp > 0); // 正文没写经验时由引擎给
@@ -122,6 +123,7 @@ test('记账入账：离谱数值被约束，空记账也不坏', () => {
   // 清算：状态到 done 就不再回退
   const k = shuang.applyLedger(sh, { enemy_hits: [{ name: '周倩', how: '清算', note: '跪了' }], beat: 'revenge', thrill: 3 }, { turn: 4 });
   assert.equal(k.shuang.enemies[0].status, 'done');
+  assert.equal(shuang.applyLedger(sh, { enemy_hits: [{ name: '周倩', how: '清算' }], beat: 'revenge', thrill: 1 }, { turn: 4 }).gains.thrill, 3);
   const k2 = shuang.applyLedger(k.shuang, { enemy_hits: [{ name: '周倩', how: '打脸' }] }, { turn: 5 });
   assert.equal(k2.shuang.enemies[0].status, 'done');
   assert.equal(k.shuang.director.bigSince, 0);
@@ -241,12 +243,40 @@ test('记账入账的边角：null 不当 0、升级不带旧经验、没给选�
   assert.equal(r.shuang.points, 300);
   assert.equal(r.shuang.level, 2);
   assert.equal(r.shuang.exp, 0);
-  assert.equal(r.shuang.attrs['力量'], 10);
+  assert.equal(r.shuang.attrs['力量'], 13);
   assert.equal(r.shuang.attrs['敏捷'], 14);
   assert.deepEqual(r.shuang.choices, []);
   // 升级后正文写了新一级的经验：照正文
   const r2 = shuang.applyLedger(sh, { panel: { level: 2, exp: 30 } }, { turn: 2 });
   assert.equal(r2.shuang.exp, 30);
+});
+
+test('任务：标题差几个字也能结算，太久没动的自动作废', () => {
+  const sh = fresh();
+  const a = shuang.applyLedger(sh, { tasks_done: ['完成第一桶金任务'] }, { turn: 1 });
+  assert.equal(a.gains.tasksDone.length, 1);
+  assert.equal(a.shuang.tasks.length, 0);
+  const b = shuang.applyLedger(sh, { tasks_add: [{ title: '立威', goal: 'x', reward: 'y' }] }, { turn: 3 });
+  assert.equal(b.shuang.tasks.length, 2);
+  const c = shuang.applyLedger(b.shuang, {}, { turn: 7 });
+  assert.deepEqual(c.shuang.tasks.map((x) => x.title), ['立威']); // 第 0 集发的「第一桶金」过期
+});
+
+test('导演：清算名单好几集没动就把下一个送上门（先弱后强），同一种爽点连用两集就点名换', () => {
+  const sh = fresh();
+  sh.director.enemySince = 2;
+  const b = shuang.directorBrief({ shuang: sh, turn: 3, clock: { day: 1 } }, { nextTurn: 4 });
+  assert.ok(b.ending.includes('【周倩】') && b.ending.includes('钩子优先让他出场'));
+  assert.ok(!b.ending.includes('秦岳')); // 第 3 层的先不动
+  sh.director.enemySince = 5;
+  sh.director.recent = ['crush', 'crush'];
+  const c = shuang.directorBrief({ shuang: sh, turn: 6, clock: { day: 1 } }, { nextTurn: 7 });
+  assert.ok(c.beats.some((x) => x.includes('清算名单已经 5 集') && x.includes('【周倩】')));
+  assert.ok(c.beats.some((x) => x.includes('最近两集的主爽点都是「碾压」')));
+  // 第 1、2 层都清完了才轮到第 3 层
+  sh.enemies[0].status = 'done';
+  const d = shuang.directorBrief({ shuang: sh, turn: 6, clock: { day: 1 } }, { nextTurn: 7 });
+  assert.ok(d.beats.some((x) => x.includes('【秦岳】')));
 });
 
 // ---- 整条链路（模拟模型） ----
