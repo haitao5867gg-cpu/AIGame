@@ -997,6 +997,29 @@ function directorBrief(state, ctx) {
   return { panel: panelText(sh), enemies: enemiesText(sh), doom, beats, ending, tropes: tropesText(sh), must, lengthNote };
 }
 
+// ---- 提示词：分镜（写正文前的一小步，快速模型） ----
+const PLAN_RULES = [
+  '你是互动爽剧（末世 + 系统）的分镜编剧。根据前情的结尾、读者这一集想做的事和导演的要求，给这一集排一个六行分镜，后面的编剧会照着写。只输出 JSON，不要解释。',
+  '{"open":"开头怎么接住上一集结尾的钩子（≤30 字）",',
+  ' "setup":"交锋的集：谁挡在主角面前、他说的最嚣张的一句话；发育的集：谁在旁边看着（≤50 字）",',
+  ' "payoff":"读者的行动怎么当场落地——具体发生了什么、结果是什么（≤60 字）",',
+  ' "reaction":"谁、说了哪一句具体的话（改口、后怕、眼馋、求饶），照台词写（≤40 字）",',
+  ' "reward":"系统这一集给什么，带数字（≤40 字）",',
+  ' "hook":"结尾的钩子：把下一个麻烦或诱惑送到主角面前（≤30 字）"}',
+  '要求：',
+  '1. 做的必须是读者说的这件事本身，不换一件事做，不替主角做读者没说的重大决定；结果要比读者想的更好。',
+  '2. 结果必须在这一集里落地，不能只有试探和对峙。',
+  '3. 逻辑要通：人、物、钱的来路说得清，和前情不矛盾；人名只用前情和清单里已有的，新出场的人在 setup 里交代他是谁。',
+  '4. 导演的要求（升级、还账、让谁出场、换哪种爽点）能顺着读者的行动做到的就排进去，做不到的不硬塞。',
+].join('\n');
+
+function planText(plan) {
+  if (!isObj(plan)) return '';
+  const rows = [['开头', plan.open], ['铺垫', plan.setup], ['落地', plan.payoff], ['反应', plan.reaction], ['系统', plan.reward], ['钩子', plan.hook]]
+    .map(([k, v]) => [k, str(v, 80)]).filter(([, v]) => v);
+  return rows.length >= 3 ? rows.map(([k, v]) => k + '：' + v).join('\n') : '';
+}
+
 // ---- 提示词：记账 ----
 
 function ledgerRules(state) {
@@ -1038,6 +1061,7 @@ function ledgerPanel(state) {
 const SUGGEST_NOTE = '这是「末世 + 系统」的爽剧：三条建议分别是「狠」（正面硬刚、当场立威）、「阴」（扮猪吃虎、设局借刀）、「稳」（囤货、升级、建设、收人），都要让主角占便宜，贴着眼下的局面。';
 
 module.exports = {
+  PLAN_RULES, planText,
   rankOf, normUnlocks,
   repairWorldOutput,
   chapterReport,

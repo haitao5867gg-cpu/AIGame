@@ -35,6 +35,7 @@ const PURPOSES = Object.freeze({
   LEDGER: 'ledger',     // 叙事 v3：写完正文后从正文里记账（数值 / 物品 / 线索 / 灵感…）
   CHAPTER_CLOSE: 'chapter-close', // 叙事 v3：一章写完后的章摘要
   CHAPTER_PLAN: 'chapter-plan',   // 叙事 v3：规划下一章的章卡
+  SHUANG_PLAN: 'shuang-plan',     // 爽剧模式：写正文前的分镜（快速模型）
 });
 
 // 由 seed 派生少量差异，保证「同一输入 → 同一输出」的确定性。
@@ -797,6 +798,7 @@ function mockFor(purpose, m) {
     case PURPOSES.LEDGER: return mockLedger(m);
     case PURPOSES.CHAPTER_CLOSE: return mockChapterClose(m);
     case PURPOSES.CHAPTER_PLAN: return mockChapterPlan(m);
+    case PURPOSES.SHUANG_PLAN: return { open: '接上一集', setup: '刘凯把话说满', payoff: '一挥手搬空货架', reaction: '保安：哥，刚才是我嘴贱', reward: '力量 +3', hook: '周倩找上门' };
     default: return mockTurn(m);
   }
 }

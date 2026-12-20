@@ -1446,6 +1446,18 @@ function createGame(cfg, dataDir) {
       .filter((st) => st && st.kind !== 'rank' && typeof st.name === 'string' && st.name)
       .map((st) => st.name);
 
+    // 爽剧模式（实验开关 SHUANG_PLAN=1）：写正文前先让快速模型排一个六行分镜，失败就不用。
+    let shotPlan = null;
+    if (isShuang && String(cfg.SHUANG_PLAN) === '1') {
+      try {
+        const lc0 = writingMode.ledgerCall(cfg);
+        const pp = await callParsed(llm.PURPOSES.SHUANG_PLAN, lc0.model,
+          prompts.buildShuangPlanMessages(state, { action, history, chapterTurn, timeSkip: timeSkip || undefined }),
+          { turn: nextTurn }, usages, { extraBody: lc0.extraBody });
+        shotPlan = pp.parsed;
+      } catch (_) { shotPlan = null; }
+    }
+
     // 1) 写正文：纯文本流式，思考进度经 hooks.onThinking 往外传（思考内容本身不外传）。
     const sr = await client.completeStream({
       purpose: llm.PURPOSES.STORY,
@@ -1455,12 +1467,29 @@ function createGame(cfg, dataDir) {
       onThinking: typeof hooks.onThinking === 'function' ? hooks.onThinking : undefined,
       messages: prompts.buildWriterMessages(state, {
         action, history, card, chapterTurn, adult: adultPrompt,
-        timeSkip: timeSkip || undefined, plan, dueThreads,
+        timeSkip: timeSkip || undefined, plan, dueThreads, shotPlan,
       }),
       mock: { action, turn: nextTurn, shuang: isShuang },
     }, onDelta);
     usages.push(sr.usage);
-    const prose = cleanProse(sr.content);
+    let prose = cleanProse(sr.content);
+    // 爽剧模式：流偶尔会在一百来字就断掉（网关提前收尾），不能把半截当一集——悄悄重写一次，取长的那份。
+    // 前端已经显示的半截会被最终结果整段替换。
+    if (isShuang && prose.length < 400) {
+      try {
+        const again = await client.completeStream({
+          purpose: llm.PURPOSES.STORY, model: wc.model, extraBody: wc.extraBody, plainText: true,
+          messages: prompts.buildWriterMessages(state, {
+            action, history, card, chapterTurn, adult: adultPrompt,
+            timeSkip: timeSkip || undefined, plan, dueThreads, shotPlan,
+          }),
+          mock: { action, turn: nextTurn, shuang: isShuang },
+        }, null);
+        usages.push(again.usage);
+        const p2 = cleanProse(again.content);
+        if (p2.length > prose.length) prose = p2;
+      } catch (_) { /* 重写失败就用已有的 */ }
+    }
     if (prose.length < engine.NARRATION_MIN) throw httpError(502, '这一节没写出来，请重试');
     adultMode.assertProseAllowed(state, prose); // 成人模式：涉及未成年人的性内容不落库（前端会撤掉已流出的半成品）
 
