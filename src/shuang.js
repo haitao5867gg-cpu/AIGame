@@ -25,6 +25,7 @@ const TITLES_MAX = 6;
 const MOMENTS_MAX = 40;
 const FACILITIES_MAX = 10;
 const LEVEL_MAX = 99;
+const UNLOCKS_MAX = 12; // 系统成长路线最多这么多项（含路线走完后的系统进阶）
 
 // 爽点类型：key 给记账用，name 给玩家看，how 给写手看。
 const BEATS = Object.freeze({
@@ -483,7 +484,7 @@ function applyLedger(prev, raw, ctx) {
     if (!name || findByName(sh.enemies, name)) continue;
     if (sh.enemies.length >= ENEMIES_MAX) {
       // 名单满了：把最早清算掉的那个挪走给新对头腾位置；一个清算掉的都没有就不收。
-      const gone = sh.enemies.find((x) => x.status === 'done');
+      const gone = sh.enemies.filter((x) => x.status === 'done').sort((x, y) => int(x.turn, 0) - int(y.turn, 0))[0];
       if (!gone) continue;
       sh.enemies = sh.enemies.filter((x) => x !== gone);
     }
@@ -604,7 +605,7 @@ function applyLedger(prev, raw, ctx) {
   // 路线走完之后的系统进阶：正文里系统新解锁的功能（记账给 unlock_add），接在路线后面。
   if (isObj(r.unlock_add) && Array.isArray(sh.unlocks) && sh.unlocks.every((u) => sh.level >= u.level)) {
     const name = str(r.unlock_add.name, 10);
-    if (name && !sh.unlocks.some((u) => u.name === name) && sh.unlocks.length < 12) {
+    if (name && !sh.unlocks.some((u) => u.name === name) && sh.unlocks.length < UNLOCKS_MAX) {
       sh.unlocks.push({ level: sh.level, name, desc: str(r.unlock_add.desc, 30), turn: 0 });
     }
   }
@@ -970,7 +971,7 @@ function directorBrief(state, ctx) {
     if ((sh.level + 1) % 5 === 0) beats.push('Lv.' + (sh.level + 1) + ' 是个大台阶：升级时让主角的一个招牌技能连跳品级（比如 D 级直接到 B 级），或者拿到一个 B 级以上的新技能，写出它和以前完全不是一个档次的效果。');
     const allUnlocks = Array.isArray(sh.unlocks) ? sh.unlocks : [];
     const lastUnlock = allUnlocks.length ? allUnlocks[allUnlocks.length - 1].level : 0;
-    if (allUnlocks.length && sh.level + 1 > lastUnlock && (sh.level + 1 - lastUnlock) % 4 === 0) {
+    if (allUnlocks.length && allUnlocks.length < UNLOCKS_MAX && sh.level + 1 > lastUnlock && (sh.level + 1 - lastUnlock) % 4 === 0) {
       beats.push('系统的成长路线已经走完了：升到 Lv.' + (sh.level + 1) + ' 时让系统迎来一次进阶，解锁一项全新的、比之前都厉害的功能（你来设计，贴合这个系统的玩法，名字直白），郑重宣布并让主角当场用一次。');
     }
     const hit = allUnlocks.find((u) => u.level === sh.level + 1);
@@ -982,8 +983,17 @@ function directorBrief(state, ctx) {
   const fresh = BEAT_KEYS.filter((k) => !avoid.includes(k));
   const pick = [];
   // 按回合号做确定性的轮换（同一状态重试得到同样的建议，便于测试）。
-  for (let i = 0; i < fresh.length && pick.length < 3; i++) pick.push(fresh[(turn * 5 + i * 7) % fresh.length]);
-  const uniq = Array.from(new Set(pick));
+  // 每三集指定一种用得最少的爽点（长局里打脸和碾压会占到八成），放在菜单第一位；读者想歇着的集除外。
+  let want = '';
+  if (!quiet && turn > 3 && turn % 3 === 1) {
+    const counts = isObj(dir.beatCounts) ? dir.beatCounts : {};
+    const pool = BEAT_KEYS.filter((k) => k !== 'faceslap' && k !== 'crush' && k !== 'levelup' && !avoid.includes(k));
+    pool.sort((a, b) => (int(counts[a], 0) - int(counts[b], 0)) || (BEAT_KEYS.indexOf(a) - BEAT_KEYS.indexOf(b)));
+    want = pool[0] || '';
+    if (want) pick.push(want);
+  }
+  for (let i = 0; i < fresh.length && pick.length < 4; i++) pick.push(fresh[(turn * 5 + i * 7) % fresh.length]);
+  const uniq = Array.from(new Set(pick)).slice(0, 3);
   const menu = uniq.map((k) => '「' + BEATS[k].name + '」' + BEATS[k].how).join('\n· ');
   // 大爽点每三集催一次就够了（集集都催，写手会把每一集都写成「最重的一集」，反而没有起伏）。
   if (!quiet && bigSince >= 3 && turn > 3 && turn % 3 === 0) {
@@ -998,14 +1008,7 @@ function directorBrief(state, ctx) {
   else if (since >= 1 && turn > 1) must = '上一集只有铺垫、没有痛快的爽点：这一集必须把结果当场兑现，不许再只留悬念。';
   beats.push('这一集的爽点，从下面挑最贴合读者行动的一种来写（最近用过的是：' + (avoid.map((k) => BEATS[k].name).join('、') || '无') + '，别重复）：\n· ' + menu);
 
-  // 长局里打脸和碾压会占到八成：每三集指定一种用得最少的爽点，逼着换花样（读者想歇着的集除外）。
-  if (!quiet && turn > 3 && turn % 3 === 1) {
-    const counts = isObj(dir.beatCounts) ? dir.beatCounts : {};
-    const pool = BEAT_KEYS.filter((k) => k !== 'faceslap' && k !== 'crush' && k !== 'levelup' && !avoid.includes(k));
-    pool.sort((a, b) => (int(counts[a], 0) - int(counts[b], 0)) || (BEAT_KEYS.indexOf(a) - BEAT_KEYS.indexOf(b)));
-    const want = pool[0];
-    if (want) beats.push('换个花样：这一集的主爽点优先写成「' + BEATS[want].name + '」——' + BEATS[want].how + '。只要读者的行动碰得上就这么写（打脸、碾压最近用得太多了）；实在碰不上再用别的。');
-  }
+  if (want) beats.push('换个花样：这一集的主爽点优先写成「' + BEATS[want].name + '」（上面菜单里的第一种）。只要读者的行动碰得上就这么写——打脸、碾压最近用得太多了；实在碰不上再用别的。');
 
   // 同一种爽点连着用了两集：点名换掉。
   if (recent.length >= 2 && recent[recent.length - 1] === recent[recent.length - 2] && BEATS[recent[recent.length - 1]]) {
@@ -1073,7 +1076,8 @@ function directorBrief(state, ctx) {
 
   // 新的一章开头：下一个灾变节点还远，就一句话跳过去——不然三十多集还停在第五天，灾变时间表成了摆设。
   if (next && int(c.chapterTurn, 0) === 1 && turn > 3 && next.day - day >= 2 && !c.timeSkip && !quiet) {
-    beats.push('新的一章从这里开始：这一集的开头用一两句话把时间跳到第 ' + next.day + ' 天（灾变节点「' + next.event + '」当天或前一晚），顺带交代这几天主角攒下了什么（升了多少、囤了多少、据点变成什么样），再写读者这回合的行动。上一集的钩子如果是马上要发生的事，就先用两三句把它了结，再跳。');
+    const jumpTo = Math.min(next.day, day + 45);
+    beats.push('新的一章从这里开始：这一集的开头用一两句话把时间跳到第 ' + jumpTo + ' 天' + (jumpTo === next.day ? '（灾变节点「' + next.event + '」当天或前一晚）' : '（离下一个灾变节点「' + next.event + '」更近了）') + '，顺带交代这几天主角攒下了什么（升了多少、囤了多少、据点变成什么样），再写读者这回合的行动。上一集的钩子如果是马上要发生的事，就先用两三句把它了结，再跳。');
   }
 
   // 时间：离下一个灾变节点还远、这一天已经写了好几集，就提醒把时间往前推。
