@@ -199,6 +199,14 @@ test('后期：每三集指定一种用得最少的爽点；被打脸够次数�
   assert.ok(!q.beats.some((x) => x.includes('彻底了结')));
 });
 
+test('后期奖励：每八集发一个称号，逢五的等级技能跳品级', () => {
+  const sh = fresh();
+  assert.ok(shuang.directorBrief({ shuang: sh, turn: 12, clock: { day: 1 } }, { nextTurn: 13, action: '出门' }).beats.some((x) => x.includes('授予主角一个称号')));
+  assert.ok(!shuang.directorBrief({ shuang: sh, turn: 13, clock: { day: 1 } }, { nextTurn: 14, action: '出门' }).beats.some((x) => x.includes('授予主角一个称号')));
+  const s4 = fresh(); s4.level = 4; s4.exp = shuang.expNeed(4);
+  assert.ok(shuang.directorBrief({ shuang: s4, turn: 9, clock: { day: 1 } }, { nextTurn: 10, action: '出门' }).beats.some((x) => x.includes('Lv.5 是个大台阶')));
+});
+
 test('换章时跳到下一个灾变节点', () => {
   const sh = fresh();
   const b = shuang.directorBrief({ shuang: sh, turn: 7, clock: { day: 2 } }, { nextTurn: 8, chapterTurn: 1, action: '出门' });

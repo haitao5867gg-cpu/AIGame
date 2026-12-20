@@ -966,6 +966,8 @@ function directorBrief(state, ctx) {
     if (ahead.length) beats.push('这段时间里升到对应等级时，系统会解锁：' + ahead.map((u) => 'Lv.' + u.level + '「' + u.name + '」（' + u.desc + '）').join('；') + '。升到了就在结算里郑重宣布，并写出它生效的样子；没升到就不要提前写。');
   } else if ((sh.exp >= expNeed(sh.level) || lvSince >= (sh.level < 6 ? 2 : 3)) && sh.level < LEVEL_MAX) {
     beats.push((sh.exp >= expNeed(sh.level) ? '主角的经验已经满了' : '主角已经 ' + lvSince + ' 集没升级了') + '：这一集里让系统宣布升到 Lv.' + (sh.level + 1) + '（最好卡在最要劲的关头——临阵突破，或刚打完就升），奖励写具体（属性各加几点、解锁什么），并马上用一件事比出升级前后的差别。');
+    // 逢五的等级是技能的大台阶：长局里技能品级一直停在 D、C，变强不够看。
+    if ((sh.level + 1) % 5 === 0) beats.push('Lv.' + (sh.level + 1) + ' 是个大台阶：升级时让主角的一个招牌技能连跳品级（比如 D 级直接到 B 级），或者拿到一个 B 级以上的新技能，写出它和以前完全不是一个档次的效果。');
     const allUnlocks = Array.isArray(sh.unlocks) ? sh.unlocks : [];
     const lastUnlock = allUnlocks.length ? allUnlocks[allUnlocks.length - 1].level : 0;
     if (allUnlocks.length && sh.level + 1 > lastUnlock && (sh.level + 1 - lastUnlock) % 4 === 0) {
@@ -1038,6 +1040,11 @@ function directorBrief(state, ctx) {
       enemyHook = '清算名单上的' + who + '好几集没露面了：这一集的钩子优先让他出场（找上门、被主角撞见、或有人带来他的消息），下一集好算账。';
       beats.push('如果' + '【' + target.name + '】这一集在场，就让他当众付出代价。');
     }
+  }
+
+  // 称号：长局里系统几乎从不发称号——每八集提醒发一个（最多留 6 个）。
+  if (!quiet && turn > 4 && turn % 8 === 5) {
+    beats.push('这一集系统顺手授予主角一个称号（≤6 字，贴合他最近干的最出名的一件事，带点江湖气，比如「冰原屠夫」「一链封街」），写成一条系统提示，并让旁人开始这么叫他。');
   }
 
   // 任务。
