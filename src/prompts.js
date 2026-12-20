@@ -1305,7 +1305,8 @@ function buildShuangWriterMessages(state, ctx) {
   const chapterTurn = Number.isSafeInteger(c.chapterTurn) && c.chapterTurn >= 1 ? c.chapterTurn : 1;
   const nextTurn = (Number(s.turn) || 0) + 1;
   const action = String(c.action == null ? '' : c.action) || '（读者没有写，顺着眼下的局面让主角主动出手）';
-  const brief = shuang.directorBrief(s, { nextTurn, chapterTurn, timeSkip: c.timeSkip, action: c.action });
+  const chapterIndex = s.chapter && Number.isSafeInteger(s.chapter.index) ? s.chapter.index : 1;
+  const brief = shuang.directorBrief(s, { nextTurn, chapterTurn, chapterIndex, timeSkip: c.timeSkip, action: c.action });
   const system = shuang.writerSystem(s, { intimacy: INTIMACY_COMMON + '\n' + (c.adult ? INTIMACY_ADULT_ON : INTIMACY_ADULT_OFF) });
 
   const one = ['剧名《' + title + '》，现在写第 ' + nextTurn + ' 集' + (card && card.title ? '（第 ' + card.index + ' 章《' + card.title + '》）' : '') + '。'];
@@ -1371,7 +1372,7 @@ function buildShuangPlanMessages(state, ctx) {
   const c = ctx || {};
   const b = s.bible || {};
   const nextTurn = (Number(s.turn) || 0) + 1;
-  const brief = shuang.directorBrief(s, { nextTurn, chapterTurn: c.chapterTurn, timeSkip: c.timeSkip, action: c.action });
+  const brief = shuang.directorBrief(s, { nextTurn, chapterTurn: c.chapterTurn, chapterIndex: s.chapter && Number.isSafeInteger(s.chapter.index) ? s.chapter.index : 1, timeSkip: c.timeSkip, action: c.action });
   const tail = String((c.history && c.history.text) || (b.start && b.start.situation) || '').slice(-1800);
   const user = [
     section('前情的结尾', tail || '（故事刚开始）'),

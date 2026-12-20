@@ -1608,7 +1608,11 @@ function createGame(cfg, dataDir) {
     if (isShuang && !resolved.result.death) {
       const dayBefore = state.clock && state.clock.day;
       const dayAfter = clockEnd ? clockEnd.clock.day : (finalState.clock && finalState.clock.day);
-      const sr2 = shuangMod.applyLedger(state.shuang, ledger.sys, { turn: nextTurn, timeSkip: !!timeSkip, dayChanged: dayAfter !== dayBefore, chars: prose.length });
+      const sr2 = shuangMod.applyLedger(state.shuang, ledger.sys, {
+        turn: nextTurn, timeSkip: !!timeSkip, dayChanged: dayAfter !== dayBefore, chars: prose.length, day: dayAfter,
+        // 这一集导演有没有让灾变节点提前降临（和写正文时用同一份判断）。
+        doomForced: shuangMod.directorBrief(state, { nextTurn, chapterTurn, chapterIndex, timeSkip: timeSkip || undefined, action }).doomForced,
+      });
       finalState.shuang = sr2.shuang;
       shuangGains = sr2.gains;
     }

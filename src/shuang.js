@@ -672,6 +672,11 @@ function applyLedger(prev, raw, ctx) {
     hooks,
   };
 
+  // 灾变节点：到了日子的、这一集被章节推着提前降临的，都记为已发生。
+  if (isObj(sh.doom)) {
+    const forced = c.doomForced === true ? 1 : 0;
+    sh.doom.done = clamp(Math.max(doomDone(sh, c.day), int(sh.doom.done, 0) + forced), 0, sh.doom.timeline.length);
+  }
   sh.powerPeak = powerOf(sh);
   const after = { power: sh.powerPeak, level: sh.level, points: sh.points };
   gains.beat = beat;
@@ -686,6 +691,13 @@ function applyLedger(prev, raw, ctx) {
   gains.rank = { from: rankOf(before.power), to: rankOf(after.power) };
   sh.last = gains;
   return { shuang: sh, gains };
+}
+
+// 灾变时间表上已经发生了几个节点：到了日子的算，被章节推着「提前降临」的也算（doom.done 只增不减）。
+function doomDone(sh, day) {
+  const tl = sh && sh.doom && Array.isArray(sh.doom.timeline) ? sh.doom.timeline : [];
+  const byDay = tl.filter((t) => t.day <= int(day, 1)).length;
+  return clamp(Math.max(byDay, int(sh && sh.doom && sh.doom.done, 0)), 0, tl.length);
 }
 
 // ---- 章末战报 ----
@@ -719,10 +731,11 @@ function publicShuang(state) {
   if (!isShuang(state)) return undefined;
   const sh = state.shuang;
   const day = state.clock && Number.isSafeInteger(state.clock.day) ? state.clock.day : 1;
+  // 末日时间表：已经发生的全公开；还没发生的只露最近的一件（主角「记得」的），其余不剧透。
+  const doneCount = doomDone(sh, day);
   const timeline = (sh.doom && Array.isArray(sh.doom.timeline) ? sh.doom.timeline : [])
-    // 末日时间表：已经到了的全公开；还没到的，重生类主角「记得」最近的一件，其余不剧透。
-    .filter((t, i, arr) => t.day <= day || arr.findIndex((x) => x.day > day) === i)
-    .map((t) => ({ day: t.day, event: t.event, past: t.day <= day }));
+    .filter((t, i) => i <= doneCount)
+    .map((t, i) => ({ day: t.day, event: t.event, past: i < doneCount }));
   return {
     v: 1,
     pack: sh.pack,
@@ -1057,13 +1070,22 @@ function directorBrief(state, ctx) {
     beats.push('进行中的任务如果被读者这回合的行动完成了，系统当场结算奖励（照面板里写的奖励发，可以超额，不能缩水）。');
   }
 
-  // 灾变时间表。
+  // 灾变时间表：跟着日历走，也跟着章节走——实测写手不肯跳时间（三十多集才过五天），
+  // 所以每进新的一章，下一个节点就「比主角记得的提前降临」，时间表才走得动。
   const day = state.clock && Number.isSafeInteger(state.clock.day) ? state.clock.day : 1;
-  const next = sh.doom.timeline.find((t) => t.day > day);
-  const today = sh.doom.timeline.filter((t) => t.day === day);
+  const tl = sh.doom.timeline;
+  const done = doomDone(sh, day);
+  const chapterIndex = int(c.chapterIndex, 1);
+  const forceDoom = int(c.chapterTurn, 0) === 1 && chapterIndex >= 2 && done < Math.min(tl.length, chapterIndex - 1) && !quiet && !c.timeSkip;
+  const next = tl[done] || null;
+  const today = tl.filter((t, i) => i < done && t.day === day && int(sh.doom.done, 0) <= i);
   let doom = '';
-  if (today.length) doom += '今天是第 ' + day + ' 天，灾变节点「' + today.map((t) => t.event).join('、') + '」就在今天：正文里要让它发生，主角早有准备，别人措手不及。';
-  if (next) doom += (doom ? '\n' : '') + '下一个灾变节点：第 ' + next.day + ' 天「' + next.event + '」（还有 ' + (next.day - day) + ' 天）。别人还不知道；主角知道，可以拿它做文章。';
+  if (forceDoom && next) {
+    doom = '灾变升级：「' + next.event + '」就在这一集降临' + (next.day > day ? '——比主角记得的第 ' + next.day + ' 天提前了（上一世的记忆、或原先的预报，开始不准了）' : '') + '。写它降临的场面：主角早有准备、稳稳接住，别人措手不及；它也给这一集带来新的机会。';
+  } else {
+    if (today.length) doom += '今天是第 ' + day + ' 天，灾变节点「' + today.map((x) => x.event).join('、') + '」就在今天：正文里要让它发生，主角早有准备，别人措手不及。';
+    if (next) doom += (doom ? '\n' : '') + '下一个灾变节点：「' + next.event + '」' + (next.day > day ? '（按主角知道的是第 ' + next.day + ' 天，还有 ' + (next.day - day) + ' 天；也可能提前）' : '（随时会来）') + '。别人还不知道；主角知道，可以拿它做文章。';
+  }
 
   // 结尾钩子：轮换，不重复上一集的。
   const usedHooks = Array.isArray(dir.hooks) ? dir.hooks.join('｜') : '';
@@ -1074,15 +1096,9 @@ function directorBrief(state, ctx) {
     + (enemyHook ? '\n' + enemyHook : '')
     + '\n钩子只是把下一个麻烦或诱惑送到主角面前，怎么应对留给读者下一集决定。';
 
-  // 新的一章开头：下一个灾变节点还远，就一句话跳过去——不然三十多集还停在第五天，灾变时间表成了摆设。
-  if (next && int(c.chapterTurn, 0) === 1 && turn > 3 && next.day - day >= 2 && !c.timeSkip && !quiet) {
-    const jumpTo = Math.min(next.day, day + 45);
-    beats.push('新的一章从这里开始：这一集的开头用一两句话把时间跳到第 ' + jumpTo + ' 天' + (jumpTo === next.day ? '（灾变节点「' + next.event + '」当天或前一晚）' : '（离下一个灾变节点「' + next.event + '」更近了）') + '，顺带交代这几天主角攒下了什么（升了多少、囤了多少、据点变成什么样），再写读者这回合的行动。上一集的钩子如果是马上要发生的事，就先用两三句把它了结，再跳。');
-  }
-
   // 时间：离下一个灾变节点还远、这一天已经写了好几集，就提醒把时间往前推。
   const dayTurns = int(dir.dayTurns, 0);
-  if (next && next.day - day >= 1 && dayTurns >= 2 && !c.timeSkip) {
+  if (next && next.day - day >= 1 && dayTurns >= 2 && !c.timeSkip && !forceDoom) {
     beats.push('第 ' + day + ' 天已经写了 ' + dayTurns + ' 集：读者这回合的事办完后，用一句话把时间往前推（到当晚、第二天，或直接跳到灾变前夜），别让这一天没完没了。');
   }
 
@@ -1093,7 +1109,7 @@ function directorBrief(state, ctx) {
   const looseList = (Array.isArray(dir.loose) ? dir.loose : []).filter((x) => typeof x === 'string' && x);
   const looseNote = looseList.length ? '上一集没交代清楚的地方（这一集顺手用一两句圆上，不用展开）：' + looseList.join('；') : '';
 
-  return { panel: panelText(sh), enemies: enemiesText(sh), doom, beats, ending, tropes: tropesText(sh), must, lengthNote, looseNote };
+  return { panel: panelText(sh), enemies: enemiesText(sh), doom, beats, ending, tropes: tropesText(sh), must, lengthNote, looseNote, doomForced: !!(forceDoom && next) };
 }
 
 // ---- 提示词：分镜（写正文前的一小步，快速模型） ----
@@ -1163,6 +1179,7 @@ function ledgerPanel(state) {
 const SUGGEST_NOTE = '这是「末世 + 系统」的爽剧：三条建议分别是「狠」（正面硬刚、当场立威）、「阴」（扮猪吃虎、设局借刀）、「稳」（囤货、升级、建设、收人），都要让主角占便宜，贴着眼下的局面。';
 
 module.exports = {
+  doomDone,
   isQuietAction,
   PLAN_RULES, planText,
   rankOf, normUnlocks,

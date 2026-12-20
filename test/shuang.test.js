@@ -207,12 +207,32 @@ test('后期奖励：每八集发一个称号，逢五的等级技能跳品级',
   assert.ok(shuang.directorBrief({ shuang: s4, turn: 9, clock: { day: 1 } }, { nextTurn: 10, action: '出门' }).beats.some((x) => x.includes('Lv.5 是个大台阶')));
 });
 
-test('换章时跳到下一个灾变节点', () => {
+test('灾变时间表跟着章节走：新的一章让下一个节点提前降临，记为已发生', () => {
+  const sh = fresh(); // 节点：第 7 天、第 9 天
+  const st = { shuang: sh, turn: 8, clock: { day: 2 } };
+  const b = shuang.directorBrief(st, { nextTurn: 9, chapterTurn: 1, chapterIndex: 2, action: '出门' });
+  assert.equal(b.doomForced, true);
+  assert.ok(b.doom.includes('「寒潮降临」就在这一集降临') && b.doom.includes('提前了'));
+  assert.equal(shuang.directorBrief(st, { nextTurn: 9, chapterTurn: 3, chapterIndex: 2, action: '出门' }).doomForced, false);
+  assert.equal(shuang.directorBrief(st, { nextTurn: 9, chapterTurn: 1, chapterIndex: 2, action: '回家睡觉' }).doomForced, false);
+  const a = shuang.applyLedger(sh, {}, { turn: 9, day: 2, doomForced: true });
+  assert.equal(a.shuang.doom.done, 1);
+  const pub = shuang.publicShuang({ shuang: a.shuang, clock: { day: 2 } });
+  assert.deepEqual(pub.doom.timeline.map((x) => x.past), [true, false]);
+  // 第 3 章开头再推一个；都发生完就不再推
+  const b3 = shuang.directorBrief({ shuang: a.shuang, turn: 16, clock: { day: 3 } }, { nextTurn: 17, chapterTurn: 1, chapterIndex: 3, action: '出门' });
+  assert.ok(b3.doomForced && b3.doom.includes('「断电」'));
+  const a3 = shuang.applyLedger(a.shuang, {}, { turn: 17, day: 3, doomForced: true });
+  assert.equal(a3.shuang.doom.done, 2);
+  assert.equal(shuang.directorBrief({ shuang: a3.shuang, turn: 24, clock: { day: 3 } }, { nextTurn: 25, chapterTurn: 1, chapterIndex: 4, action: '出门' }).doomForced, false);
+  // 到了日子的照常算
+  assert.equal(shuang.doomDone(sh, 8), 1);
+});
+
+test('换章时跳到下一个灾变节点（已改为上面的做法）', () => {
   const sh = fresh();
   const b = shuang.directorBrief({ shuang: sh, turn: 7, clock: { day: 2 } }, { nextTurn: 8, chapterTurn: 1, action: '出门' });
-  assert.ok(b.beats.some((x) => x.includes('把时间跳到第 7 天')));
-  assert.ok(!shuang.directorBrief({ shuang: sh, turn: 7, clock: { day: 2 } }, { nextTurn: 8, chapterTurn: 3, action: '出门' }).beats.some((x) => x.includes('把时间跳到')));
-  assert.ok(!shuang.directorBrief({ shuang: sh, turn: 7, clock: { day: 6 } }, { nextTurn: 8, chapterTurn: 1, action: '出门' }).beats.some((x) => x.includes('把时间跳到')));
+  assert.ok(!b.beats.some((x) => x.includes('把时间跳到')));
 });
 
 test('上一集的尾巴：记账挑出来，下一集提醒圆上，只留一集', () => {
