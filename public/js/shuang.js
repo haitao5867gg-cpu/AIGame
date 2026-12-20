@@ -226,6 +226,7 @@ var Shuang = (function () {
     lvRow.appendChild(bar);
     lvRow.appendChild(el('span', 'sys-exp-text', pct >= 100 ? '经验已满，下一集升级' : sh.exp + ' / ' + sh.expNeed));
     head.appendChild(lvRow);
+    if (sh.rank) head.appendChild(el('div', 'sys-rank', '幸存者战力榜　第 ' + fmt(sh.rank) + ' 名'));
     head.appendChild(el('div', 'sys-points', sh.system.currency + '　' + fmt(sh.points)));
     if (sh.titles && sh.titles.length) {
       var tl = el('div', 'sys-titles');
@@ -255,6 +256,22 @@ var Shuang = (function () {
       attrsSec.appendChild(row);
     });
     pane.appendChild(attrsSec);
+
+    // 系统成长路线：已解锁的点亮，没解锁的写着还差几级。
+    if (sh.unlocks && sh.unlocks.length) {
+      var upSec = section('系统成长路线', '');
+      sh.unlocks.forEach(function (u) {
+        var row = el('div', 'sys-unlock' + (u.unlocked ? ' on' : ''));
+        row.appendChild(el('span', 'sys-unlock-lv', 'Lv.' + u.level));
+        var body = el('div', 'sys-unlock-body');
+        body.appendChild(el('div', 'sys-unlock-name', u.name));
+        if (u.desc) body.appendChild(el('div', 'sys-unlock-desc', u.desc));
+        row.appendChild(body);
+        row.appendChild(el('span', 'sys-unlock-state', u.unlocked ? '已解锁' : '还差 ' + Math.max(1, u.level - sh.level) + ' 级'));
+        upSec.appendChild(row);
+      });
+      pane.appendChild(upSec);
+    }
 
     // 任务。
     var taskSec = section('系统任务', sh.tasks.length ? '' : '暂无，系统很快会发新的');
@@ -429,6 +446,8 @@ var Shuang = (function () {
       if (opts && opts.animate && d !== 0) countUp(num, g.power.from, g.power.to);
     }
     if (g.levelUp) line(card, '升级', 'Lv.' + g.levelUp.from + ' → Lv.' + g.levelUp.to, 'gold');
+    (g.unlocks || []).forEach(function (u) { line(card, '新功能', '「' + u.name + '」' + (u.desc ? '——' + u.desc : ''), 'gold'); });
+    if (g.rank && g.rank.to < g.rank.from) line(card, '战力榜', '第 ' + fmt(g.rank.from) + ' 名 → 第 ' + fmt(g.rank.to) + ' 名', 'up');
     var attrs = g.attrs || {};
     var parts = [];
     ATTR_ORDER.forEach(function (a) { if (attrs[a] > 0) parts.push(a + ' +' + attrs[a]); });
@@ -502,6 +521,7 @@ var Shuang = (function () {
     if (!gains || typeof document === 'undefined' || !document.body) return;
     var lines = [];
     if (gains.levelUp) lines.push({ k: 'LEVEL UP', v: 'Lv.' + gains.levelUp.from + ' → Lv.' + gains.levelUp.to, cls: 'gold' });
+    (gains.unlocks || []).forEach(function (u) { lines.push({ k: '系统解锁', v: u.name, cls: 'gold' }); });
     (gains.enemies || []).forEach(function (e) { if (e.done) lines.push({ k: '清算', v: e.name, cls: 'kill' }); });
     if (!lines.length && gains.thrill >= 3 && gains.beatName) lines.push({ k: '名场面', v: gains.beatName, cls: 'gold' });
     if (!lines.length) return;

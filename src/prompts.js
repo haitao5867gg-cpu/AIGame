@@ -1311,6 +1311,8 @@ function buildShuangWriterMessages(state, ctx) {
   const one = ['剧名《' + title + '》，现在写第 ' + nextTurn + ' 集' + (card && card.title ? '（第 ' + card.index + ' 章《' + card.title + '》）' : '') + '。'];
   one.push('读者这回合的行动：' + action);
   one.push('这一集就要写出这个行动的结果：只写一场戏，500~750 字，750 字是硬上限。按这个骨架写：① 接上一集的钩子，两三句进事；② 交锋或动手，对方先把话说满（约三分之一篇幅）；③ 结果当场落地 + 系统结算 + 旁人的反应（这是全集最重的一段）；④ 两三句钩子收住。');
+  const planned = shuang.planText(c.shotPlan);
+  if (planned) one.push('这一集的分镜（照这个写，台词和细节自由发挥，但落地的结果、旁人的反应和钩子不要丢）：\n' + planned);
   if (brief.lengthNote) one.push(brief.lengthNote);
   if (brief.must) one.push('【硬性要求】' + brief.must);
   if (c.timeSkip) one.push('这一集是时间跳跃：从此刻起过去' + (c.timeSkip.label || '一段时间') + '，读者对这段时间的打算是「' + (c.timeSkip.plan || '按眼下的日子发育') + '」。先用几句话概写这段日子，把积累结算清楚，再落到跳跃结束时一个具体的、让人眼热的时刻。可以写到 900 字。');
@@ -1356,6 +1358,29 @@ function buildShuangWriterMessages(state, ctx) {
   ].join('\n\n');
   return [
     { role: 'system', content: system },
+    { role: 'user', content: user },
+  ];
+}
+
+// 爽剧模式：写正文前的分镜（快速模型）。只给它够用的东西：前情结尾、面板、名单、导演节拍、读者的行动。
+function buildShuangPlanMessages(state, ctx) {
+  const s = state || {};
+  const c = ctx || {};
+  const b = s.bible || {};
+  const nextTurn = (Number(s.turn) || 0) + 1;
+  const brief = shuang.directorBrief(s, { nextTurn, chapterTurn: c.chapterTurn, timeSkip: c.timeSkip });
+  const tail = String((c.history && c.history.text) || (b.start && b.start.situation) || '').slice(-1800);
+  const user = [
+    section('前情的结尾', tail || '（故事刚开始）'),
+    section('主角的系统面板', brief.panel),
+    brief.enemies ? section('清算名单', brief.enemies) : '',
+    brief.doom ? section('灾变', brief.doom) : '',
+    section('导演对这一集的要求', brief.beats.map((x, i) => (i + 1) + '. ' + x).join('\n') + (brief.must ? '\n【硬性要求】' + brief.must : '')),
+    section('结尾钩子的方向', brief.ending),
+    section('读者这一集想做的事', String(c.action == null ? '' : c.action) || '（没写，让主角主动出手）'),
+  ].filter(Boolean).join('\n\n');
+  return [
+    { role: 'system', content: shuang.PLAN_RULES },
     { role: 'user', content: user },
   ];
 }
@@ -1676,6 +1701,7 @@ module.exports = {
   edgeProgress,
   buildTurnMessages,
   buildWriterMessages,
+  buildShuangPlanMessages,
   buildLedgerMessages,
   buildChapterCloseMessages,
   buildNextChapterMessages,

@@ -35,6 +35,7 @@ const PURPOSES = Object.freeze({
   LEDGER: 'ledger',     // 叙事 v3：写完正文后从正文里记账（数值 / 物品 / 线索 / 灵感…）
   CHAPTER_CLOSE: 'chapter-close', // 叙事 v3：一章写完后的章摘要
   CHAPTER_PLAN: 'chapter-plan',   // 叙事 v3：规划下一章的章卡
+  SHUANG_PLAN: 'shuang-plan',     // 爽剧模式：写正文前的分镜（快速模型）
 });
 
 // 由 seed 派生少量差异，保证「同一输入 → 同一输出」的确定性。
@@ -313,6 +314,7 @@ function mockShuangWorld(m) {
       system: { name: '末日仓储系统', persona: '冷冰冰的机械音，偶尔毒舌', core: '收纳的物资越多，仓库和安全屋等级越高；完成任务开宝箱', currency: '生存点' },
       skills: [{ name: '初级格斗', grade: 'F', desc: '出手更快更准' }],
       first_task: { title: '第一桶金', goal: '今天之内囤下第一批够吃一年的物资', reward: '体质 +3，安全屋图纸' },
+      unlocks: [{ level: 2, name: '仓储商城', desc: '用生存点兑换建材和装备' }, { level: 4, name: '安全屋自动防御', desc: '闯入者会被电网放倒' }, { level: 8, name: '物资复制', desc: '每天复制一种库存物资' }],
       first_choices: [{ tone: '狠', text: '回周倩一个字：滚' }, { tone: '阴', text: '假装还爱她，约她明天见面' }, { tone: '稳', text: '不理手机，直奔仓储超市扫货' }],
       base: { name: '顶楼的家' },
       enemies: [
@@ -671,6 +673,9 @@ function mockStory(m) {
         '刘凯的笑僵在脸上，烟掉在了鞋上。「你……你怎么做到的？」',
         '旁边的保安咽了口唾沫：「哥，刚才是我嘴贱。」',
         '【系统：新任务「立威」已发布，奖励：敏捷 +3】',
+        '你把手机扣在桌上，先清点了一遍仓库：货架一排排码到看不见头，时间在里面是静止的，冻肉上的霜都不会化。上一世为半箱罐头丢了命，这一世，你要让那些人看着你吃。',
+        '你活动了一下手腕。力气比早上大了一截，原先要两只手才抱得动的整箱矿泉水，现在单手就能拎起来往肩上一甩。系统的数字不骗人，身体的变化更不骗人。窗外天色还亮，离冰封又近了一天，而你的仓库比昨天满了十倍。',
+        '楼道里有人压低声音议论：「顶楼那个，今天搬回来多少东西你看见没？」「没看见车啊……」「邪门。」脚步声停在你门口，又悄悄退了回去。',
         '手机又震了一下。是周倩：「我在你家楼下，开门。」',
       ].join('\n\n'),
     };
@@ -796,6 +801,7 @@ function mockFor(purpose, m) {
     case PURPOSES.LEDGER: return mockLedger(m);
     case PURPOSES.CHAPTER_CLOSE: return mockChapterClose(m);
     case PURPOSES.CHAPTER_PLAN: return mockChapterPlan(m);
+    case PURPOSES.SHUANG_PLAN: return { open: '接上一集', setup: '刘凯把话说满', payoff: '一挥手搬空货架', reaction: '保安：哥，刚才是我嘴贱', reward: '力量 +3', hook: '周倩找上门' };
     default: return mockTurn(m);
   }
 }
