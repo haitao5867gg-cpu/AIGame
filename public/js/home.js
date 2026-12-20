@@ -415,6 +415,8 @@
         $('shuang-form-blurb').textContent = shuangActive.blurb;
         $('shuang-custom-wrap').hidden = shuangActive.id !== 'custom';
       }
+      var newTitle = document.querySelector('#view-new .bar h2');
+      if (newTitle) newTitle.textContent = shuangActive ? '爽剧模式' : '开新世界';
     }
     if (!$('presets').childElementCount) renderPresets();
     if (!$('genre-row').childElementCount) renderGenres();

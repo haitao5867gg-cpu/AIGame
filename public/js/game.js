@@ -785,7 +785,7 @@
     block.text += text;
     var paras = splitByBlankLines(block.text);
     renderParagraphs(block.wrap, paras.length ? paras : ['']);
-    if (typeof Shuang !== 'undefined' && Shuang.on(currentState)) Shuang.decorate(block.wrap);
+    if (typeof Shuang !== 'undefined' && Shuang.on(currentState)) Shuang.decorate(block.wrap, true);
     // 流式期间不自动滚动：读者已从行动行开头往下读，跟随到底只会把旧内容顶上去。
   }
 

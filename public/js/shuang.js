@@ -20,6 +20,57 @@ var Shuang = (function () {
   var reduceMotion = false;
   try { reduceMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (_) {}
 
+  // ---- 系统提示音：只在玩家开了「氛围声音」时响；用 WebAudio 现合成，不带音频文件 ----
+  var actx = null;
+  var lastDingAt = 0;
+  function soundOn() {
+    try { return !!(typeof myPrefs !== 'undefined' && myPrefs && myPrefs.atmosphere && myPrefs.atmosphere.enabled); } catch (_) { return false; }
+  }
+  // 必须在点击里创建 / 恢复（手机浏览器的限制）：选项按钮和发送按钮点下去时调用。
+  function primeSound() {
+    if (!soundOn()) return;
+    try {
+      if (!actx) {
+        var C = window.AudioContext || window.webkitAudioContext;
+        if (!C) return;
+        actx = new C();
+      }
+      if (actx.state === 'suspended' && actx.resume) actx.resume();
+    } catch (_) { actx = null; }
+  }
+  function tone(freq, at, dur, vol, type) {
+    var osc = actx.createOscillator();
+    var gain = actx.createGain();
+    osc.type = type || 'sine';
+    osc.frequency.setValueAtTime(freq, at);
+    gain.gain.setValueAtTime(0.0001, at);
+    gain.gain.exponentialRampToValueAtTime(vol, at + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+    osc.connect(gain);
+    gain.connect(actx.destination);
+    osc.start(at);
+    osc.stop(at + dur + 0.02);
+  }
+  // kind: sys = 系统提示「叮」；level = 升级；kill = 清算
+  function ding(kind) {
+    if (!actx || !soundOn() || actx.state !== 'running') return;
+    var now = Date.now();
+    if (kind === 'sys' && now - lastDingAt < 900) return;
+    lastDingAt = now;
+    try {
+      var t = actx.currentTime + 0.01;
+      if (kind === 'level') {
+        [523.25, 659.25, 783.99, 1046.5].forEach(function (f, i) { tone(f, t + i * 0.09, 0.5, 0.07, 'triangle'); });
+      } else if (kind === 'kill') {
+        tone(196, t, 0.5, 0.1, 'sawtooth');
+        tone(98, t + 0.02, 0.7, 0.1, 'sine');
+      } else {
+        tone(1318.5, t, 0.35, 0.05);
+        tone(1975.5, t + 0.07, 0.5, 0.04);
+      }
+    } catch (_) { /* 声音出错不影响别的 */ }
+  }
+
   function on(state) {
     return !!(state && state.shuang && state.shuang.v === 1);
   }
@@ -304,9 +355,11 @@ var Shuang = (function () {
   }
 
   // ---- 正文里的系统提示：以【开头的段落做成发光的系统框 ----
-  function decorate(wrap) {
+  // live = 正在流式写这一集：新冒出一条系统提示就「叮」一声。
+  function decorate(wrap, live) {
     if (!wrap || !wrap.querySelectorAll) return;
     var nodes = wrap.querySelectorAll('p.narration');
+    var count = 0;
     for (var i = 0; i < nodes.length; i++) {
       var t = (nodes[i].textContent || '').replace(/^\s+/, '');
       var isSys = t.charAt(0) === '【';
@@ -314,6 +367,11 @@ var Shuang = (function () {
         nodes[i].classList.toggle('sys-msg', isSys);
         nodes[i].classList.toggle('sys-ding', isSys && /^【叮/.test(t));
       }
+      if (isSys) count++;
+    }
+    if (live) {
+      if (count > (wrap._sysCount || 0)) ding('sys');
+      wrap._sysCount = count;
     }
   }
 
@@ -387,6 +445,7 @@ var Shuang = (function () {
       b.appendChild(el('span', 'sys-choice-text', c.text));
       b.addEventListener('click', function () {
         if (typeof busy !== 'undefined' && busy) return;
+        primeSound();
         var input = $('action-input');
         if (!input) return;
         input.value = c.text;
@@ -404,6 +463,7 @@ var Shuang = (function () {
     (gains.enemies || []).forEach(function (e) { if (e.done) lines.push({ k: '清算', v: e.name, cls: 'kill' }); });
     if (!lines.length && gains.thrill >= 3 && gains.beatName) lines.push({ k: '名场面', v: gains.beatName, cls: 'gold' });
     if (!lines.length) return;
+    ding(lines[0].cls === 'kill' ? 'kill' : 'level');
     var old = document.querySelector('.sys-banner');
     if (old && old.parentNode) old.parentNode.removeChild(old);
     var box = el('div', 'sys-banner');
@@ -443,6 +503,6 @@ var Shuang = (function () {
     OPENERS: OPENERS,
     on: on, renderHud: renderHud, renderPane: renderPane, decorate: decorate,
     settleCard: settleCard, renderChoices: renderChoices, setChoicesBusy: setChoicesBusy,
-    openPanel: openPanel, fmt: fmt, celebrate: celebrate, relabel: relabel,
+    openPanel: openPanel, fmt: fmt, celebrate: celebrate, relabel: relabel, primeSound: primeSound,
   };
 })();

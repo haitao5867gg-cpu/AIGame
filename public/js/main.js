@@ -89,6 +89,7 @@
     if ($('btn-shuang-back')) $('btn-shuang-back').addEventListener('click', function () { location.hash = '#/'; });
     if ($('adult-mode')) $('adult-mode').addEventListener('change', onAdultModeToggle);
     $('btn-send').addEventListener('click', sendAction);
+    $('btn-send').addEventListener('click', function () { if (typeof Shuang !== 'undefined' && Shuang.on(currentState)) Shuang.primeSound(); });
     $('btn-idea').addEventListener('click', nextIdea);
     $('btn-undo').addEventListener('click', onUndoClick);
     $('btn-panel').addEventListener('click', function () {
