@@ -605,7 +605,9 @@ function applyLedger(prev, raw, ctx) {
   // 路线走完之后的系统进阶：正文里系统新解锁的功能（记账给 unlock_add），接在路线后面。
   if (isObj(r.unlock_add) && Array.isArray(sh.unlocks) && sh.unlocks.every((u) => sh.level >= u.level)) {
     const name = str(r.unlock_add.name, 10);
-    if (name && !sh.unlocks.some((u) => u.name === name) && sh.unlocks.length < UNLOCKS_MAX) {
+    const lastLv = sh.unlocks.length ? sh.unlocks[sh.unlocks.length - 1].level : 0;
+    // 系统进阶隔几级才有一次：写手集集都想解锁新功能，收得太勤就不值钱了。
+    if (name && !sh.unlocks.some((u) => u.name === name) && sh.unlocks.length < UNLOCKS_MAX && sh.level >= lastLv + 3) {
       sh.unlocks.push({ level: sh.level, name, desc: str(r.unlock_add.desc, 30), turn: 0 });
     }
   }
@@ -884,6 +886,7 @@ const WRITER_RULES = [
   '10. 时间走得快：眼前的事办完了、接下来没有要紧的戏，就用一句话把时间往前推（「当天夜里」「第三天一早」），直接落到下一个有戏的时刻；准备、赶路、等待不展开写。时间、地点和前文连贯。',
   '10b. 钱、车、人手这类现实条件，用一句话交代来路（刷卡、贷款、卖房、系统给的），别凭空冒出来。',
   '10c. 前后要接得上：这一集的开头必须接住上一集结尾的钩子（钩子里来的人、响的电话、出的事，先交代清楚）；第一次出场的人用半句话交代他是谁、和主角什么关系；前情里已经被收拾服帖的人，不要没有缘由地又硬气起来。',
+  '10d. 人和线头都别太多（越往后越要守住）：一集里新出场的有名字的人最多一个；台面上同时活跃的对头不超过两个，别的先放一放；不要每集再开一条新线、再冒一个新势力——钩子优先从清算名单上的人、进行中的任务和下一个灾变节点里出。爽剧要的是一件事干脆利落地办完，不是越缠越多的谜团。数量、人数、时间前后要一致。',
   '11. 只写主角看得见、听得见的；系统和作者笔记里读者还不知道的东西，第一次出现时要让主角当场得知或想起。',
   '12. 去掉 AI 腔：不用「缓缓、淡淡、微微、仿佛」这类词，段尾不加感悟，不解释爽点的意义，不写「你知道，从这一刻起……」这种旁白。',
   '13. 结尾停在钩子上（见任务书）：一句话、一个人、一条系统提示，让人非看下一集不可；不出选择题，不做总结。钩子是新的麻烦或诱惑，不是这一集没写完的后半截：这一集的主爽点必须在钩子之前落地、结算完。',
@@ -928,7 +931,7 @@ function enemiesText(sh) {
   const done = sh.enemies.filter((e) => e.status === 'done');
   const lines = [];
   if (open.length) lines.push('清算名单（还没算完的）：' + open.map((e) => e.name + '（' + (e.role || '') + '，第 ' + e.tier + ' 层' + (e.hits ? '，已被打脸 ' + e.hits + ' 次' : '') + '）——' + e.grudge).join('；'));
-  if (done.length) lines.push('已经清算的：' + done.map((e) => e.name + (e.note ? '（' + e.note + '）' : '')).join('、') + '。他们不再有威胁，最多作为反面例子被人提起。');
+  if (done.length) lines.push('已经清算的：' + done.map((e) => e.name + (e.note ? '（' + e.note + '）' : '')).join('、') + '。他们已经出局：死了的不会再出现，废了的、服了的翻不了身，不许再让他们以对头的身份登场，最多作为反面例子被人提起。');
   return lines.join('\n');
 }
 
@@ -1043,6 +1046,9 @@ function directorBrief(state, ctx) {
     beats.push('【' + overdue.name + '】已经被主角收拾过 ' + overdue.hits + ' 次了，还在蹦跶。这一集只要他出场，就把这笔账彻底了结——死、废、跪服认主、被自己人抛弃或被赶出这片地方，写成翻不了身的结局；不许再让他放一句狠话走人。' + '读者的行动要是明说了放他一马，就照读者的。');
   }
   let enemyHook = '';
+  if (overdue && !quiet && int(overdue.hits, 0) >= 4) {
+    enemyHook = '【' + overdue.name + '】这笔账拖太久了：这一集的钩子就让他本人出场（找上门、被堵住、被人押来），下一集了结。';
+  }
   if (openEnemies.length <= 1 && turn > 6 && !quiet) {
     beats.push('清算名单快清完了：这一集里（或在结尾的钩子里）引出一个比之前所有对头都强的新对头——有名字、有势力，并且已经对主角做了一件让人来气的事（抢了他的人或货、放话要吞并他、害了他护着的人）。写清楚他是谁、凭什么嚣张。');
   }
@@ -1052,7 +1058,7 @@ function directorBrief(state, ctx) {
       // 歇着的集不往面前送人。
     } else if (enemySince >= 4) {
       beats.push('清算名单已经 ' + enemySince + ' 集没人付出代价了。这一集顺着读者的行动把' + who + '带到主角面前（他自己找上门、被主角撞见、或有人把他押来），并让他当众栽一次；读者要是正忙别的，就让他在读者做的这件事里撞上来。');
-    } else if (enemySince >= 2 || targetGap >= 6) {
+    } else if (!enemyHook && (enemySince >= 2 || targetGap >= 6)) {
       enemyHook = '清算名单上的' + who + '好几集没露面了：这一集的钩子优先让他出场（找上门、被主角撞见、或有人带来他的消息），下一集好算账。';
       beats.push('如果' + '【' + target.name + '】这一集在场，就让他当众付出代价。');
     }
@@ -1094,6 +1100,7 @@ function directorBrief(state, ctx) {
   const ending = '停在钩子上，让人非看下一集不可。可以用（挑贴合眼下局面的一种，或自己想更好的）：\n· ' + hookList.join('\n· ')
     + (usedHooks ? '\n最近几集的结尾是：' + usedHooks + '。换个花样，别重复。' : '')
     + (enemyHook ? '\n' + enemyHook : '')
+    + '\n钩子优先用已有的人和事（清算名单上的人、进行中的任务、下一个灾变节点）；全新的人或势力不要集集都来。'
     + '\n钩子只是把下一个麻烦或诱惑送到主角面前，怎么应对留给读者下一集决定。';
 
   // 时间：离下一个灾变节点还远、这一天已经写了好几集，就提醒把时间往前推。
