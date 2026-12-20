@@ -63,6 +63,13 @@ test('初始面板：属性各 10、战力从 100 起、清算名单和时间表
   assert.equal(shuang.powerOf(sh), 100 + 2 * 10); // 开局技能 F 级 +20
   const e1 = shuang.applyLedger(shuang.initShuang({}, {}), {}, { turn: 1 }); // 什么都没发生的一集，经验和战力也有动静
   assert.ok(e1.gains.exp > 0 && e1.gains.expNow === e1.gains.exp && e1.gains.expNeed === 100);
+  assert.equal(e1.shuang.expTotal, e1.gains.exp);
+  // 满格之后多给的经验不算入账；升级时累计经验不清零，战力涨幅不被抵掉
+  const fullSh = JSON.parse(JSON.stringify(e1.shuang)); fullSh.exp = 100;
+  const capped = shuang.applyLedger(fullSh, {}, { turn: 2 });
+  assert.equal(capped.gains.exp, 0);
+  const up = shuang.applyLedger(fullSh, { level_up: true }, { turn: 2 });
+  assert.ok(up.gains.power.to - up.gains.power.from >= 50 + 4 * 3 * 5);
   assert.ok(e1.gains.power.to > e1.gains.power.from);
   assert.equal(shuang.powerOf(shuang.initShuang({}, {})), 100);
   assert.deepEqual(sh.doom.timeline.map((x) => x.day), [7, 9]);
@@ -133,6 +140,21 @@ test('记账入账：离谱数值被约束，空记账也不坏', () => {
   const k2 = shuang.applyLedger(k.shuang, { enemy_hits: [{ name: '周倩', how: '打脸' }] }, { turn: 5 });
   assert.equal(k2.shuang.enemies[0].status, 'done');
   assert.equal(k.shuang.director.bigSince, 0);
+});
+
+test('读者想歇着：导演不往面前塞交锋，爽点换成对比', () => {
+  for (const a of ['今天什么都不干，就在安全屋里吃火锅、看外面的人挨冻', '不打了，找个地方躲起来等风头过去', '回家睡觉', '陪她散步聊聊天']) assert.equal(shuang.isQuietAction(a), true, a);
+  for (const a of ['下楼把赵磊按在玻璃渣里', '去批发市场扫货', '打开商城买把枪', '']) assert.equal(shuang.isQuietAction(a), false, a);
+  const sh = fresh();
+  sh.director.enemySince = 6; sh.director.since = 3; sh.director.bigSince = 6;
+  sh.director.slights = [{ who: '周倩', what: '当众笑你穷', turn: 1 }];
+  const loud = shuang.directorBrief({ shuang: sh, turn: 8, clock: { day: 1 } }, { nextTurn: 9, action: '去找周倩算账' });
+  assert.ok(loud.must && loud.beats.some((x) => x.includes('清算名单已经 6 集')) && loud.beats.some((x) => x.includes('还没还回去的账')));
+  const q = shuang.directorBrief({ shuang: sh, turn: 8, clock: { day: 1 } }, { nextTurn: 9, action: '今天什么都不干，吃火锅看外面的人挨冻' });
+  assert.equal(q.must, '');
+  assert.ok(q.beats.some((x) => x.includes('想歇着') && x.includes('对比')));
+  assert.ok(!q.beats.some((x) => x.includes('清算名单已经') || x.includes('还没还回去的账') || x.includes('没有大爽点')));
+  assert.ok(q.beats[0].includes('读者的行动永远先写'));
 });
 
 test('上一集的尾巴：记账挑出来，下一集提醒圆上，只留一集', () => {
