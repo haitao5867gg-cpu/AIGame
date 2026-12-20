@@ -1064,6 +1064,11 @@ function directorBrief(state, ctx) {
     + (enemyHook ? '\n' + enemyHook : '')
     + '\n钩子只是把下一个麻烦或诱惑送到主角面前，怎么应对留给读者下一集决定。';
 
+  // 新的一章开头：下一个灾变节点还远，就一句话跳过去——不然三十多集还停在第五天，灾变时间表成了摆设。
+  if (next && int(c.chapterTurn, 0) === 1 && turn > 3 && next.day - day >= 2 && !c.timeSkip && !quiet) {
+    beats.push('新的一章从这里开始：这一集的开头用一两句话把时间跳到第 ' + next.day + ' 天（灾变节点「' + next.event + '」当天或前一晚），顺带交代这几天主角攒下了什么（升了多少、囤了多少、据点变成什么样），再写读者这回合的行动。上一集的钩子如果是马上要发生的事，就先用两三句把它了结，再跳。');
+  }
+
   // 时间：离下一个灾变节点还远、这一天已经写了好几集，就提醒把时间往前推。
   const dayTurns = int(dir.dayTurns, 0);
   if (next && next.day - day >= 1 && dayTurns >= 2 && !c.timeSkip) {

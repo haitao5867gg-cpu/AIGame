@@ -199,6 +199,14 @@ test('后期：每三集指定一种用得最少的爽点；被打脸够次数�
   assert.ok(!q.beats.some((x) => x.includes('彻底了结')));
 });
 
+test('换章时跳到下一个灾变节点', () => {
+  const sh = fresh();
+  const b = shuang.directorBrief({ shuang: sh, turn: 7, clock: { day: 2 } }, { nextTurn: 8, chapterTurn: 1, action: '出门' });
+  assert.ok(b.beats.some((x) => x.includes('把时间跳到第 7 天')));
+  assert.ok(!shuang.directorBrief({ shuang: sh, turn: 7, clock: { day: 2 } }, { nextTurn: 8, chapterTurn: 3, action: '出门' }).beats.some((x) => x.includes('把时间跳到')));
+  assert.ok(!shuang.directorBrief({ shuang: sh, turn: 7, clock: { day: 6 } }, { nextTurn: 8, chapterTurn: 1, action: '出门' }).beats.some((x) => x.includes('把时间跳到')));
+});
+
 test('上一集的尾巴：记账挑出来，下一集提醒圆上，只留一集', () => {
   const sh = fresh();
   const a = shuang.applyLedger(sh, { loose_ends: ['货拿走了，钱还没说怎么结', '', '三辆货车是谁的没交代', '多的不要'] }, { turn: 1 });

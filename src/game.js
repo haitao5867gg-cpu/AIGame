@@ -1368,14 +1368,15 @@ function createGame(cfg, dataDir) {
   }
 
   // 记账的 clock_end（正文结尾的时段 + 晚了几天）→ 新时钟和推进的时段数。非法或倒退返回 null。
-  function clockEndOf(clock, raw) {
+  function clockEndOf(clock, raw, maxLater) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
     const periods = ['清晨', '午后', '黄昏', '深夜'];
     const end = periods.indexOf(raw.period);
     if (end < 0) return null;
     const day = clock && Number.isSafeInteger(clock.day) && clock.day >= 1 ? clock.day : 1;
     const start = Math.max(0, periods.indexOf(clock && clock.period));
-    let later = Number.isSafeInteger(Number(raw.days_later)) ? Math.max(0, Math.min(3, Number(raw.days_later))) : 0;
+    const cap = Number.isSafeInteger(maxLater) && maxLater > 3 ? maxLater : 3;
+    let later = Number.isSafeInteger(Number(raw.days_later)) ? Math.max(0, Math.min(cap, Number(raw.days_later))) : 0;
     if (later === 0 && end < start) later = 1; // 时段往回走只能是到了第二天
     const passes = later * 4 + end - start;
     if (passes < 0) return null;
@@ -1527,7 +1528,8 @@ function createGame(cfg, dataDir) {
       threadDue[text.trim()] = due;
     }
 
-    const clockEnd = timeSkip ? null : clockEndOf(state.clock, ledger.clock_end);
+    // 爽剧模式换章时会一句话跳到下一个灾变节点，允许一集跨得久一些。
+    const clockEnd = timeSkip ? null : clockEndOf(state.clock, ledger.clock_end, isShuang ? 45 : 3);
     const proposal = {
       narration: prose,
       // 爽剧模式：主角强弱只看系统面板，不动六项基础属性和专属状态（也就不会「体魄归零」）。
