@@ -661,6 +661,14 @@
   }
 
   function appendOpening(text) {
+    // 爽剧模式：开场戏按段落排，里面的系统提示和正文里一样做成系统框。
+    if (typeof Shuang !== 'undefined' && Shuang.on(currentState)) {
+      var wrap = el('div', 'narration-block opening-block');
+      splitByBlankLines(text).forEach(function (para) { wrap.appendChild(el('p', 'narration', para)); });
+      Shuang.decorate(wrap);
+      pageTarget().appendChild(wrap);
+      return;
+    }
     pageTarget().appendChild(el('p', 'opening', text));
   }
 
