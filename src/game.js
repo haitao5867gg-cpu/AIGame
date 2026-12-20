@@ -1577,7 +1577,8 @@ function createGame(cfg, dataDir) {
     // 一章写完（记账判定收章，或本章已写满 7 节）：排在本回合之后、下一回合之前收章并规划下一章。
     // 不 await：玩家先拿到本回合结果；同一世界的下一回合会在锁里排在收章后面。
     if (!finalState.awaitingRebirth && (finalState.chapter.pendingClose || finalState.chapter.turns >= 7)) {
-      store.withWorldLock(worldId, () => closeChapter(worldId)).catch(() => {});
+      if (isShuang) setImmediate(() => closeChapterDetached(worldId));
+      else store.withWorldLock(worldId, () => closeChapter(worldId)).catch(() => {});
     }
 
     const usageAgg = { prompt_tokens: 0, completion_tokens: 0 };
@@ -1641,55 +1642,93 @@ function createGame(cfg, dataDir) {
       const state = loadState(worldId);
       if (!state || !state.chapter || state.awaitingRebirth) return;
       if (!(state.chapter.pendingClose || state.chapter.turns >= 7)) return;
-      const usages = [];
-      const idx = state.chapter.index;
-      const card = outlineMod.currentCard(state);
-      const events = store.readEvents(dataDir, worldId);
-      const records = visibleEventRecords(events).filter((e) => e && e.type !== 'undo'
-        && Number(e.life) === Number(state.life) && typeof e.narration === 'string' && e.narration
-        && e.turn >= state.chapter.startTurn && e.turn <= state.turn);
-      let close = null;
-      try {
-        const lc = writingMode.ledgerCall(cfg);
-        const cp = await callParsed(llm.PURPOSES.CHAPTER_CLOSE, lc.model,
-          prompts.buildChapterCloseMessages(state, records, card), { index: idx }, usages, { extraBody: lc.extraBody });
-        close = cp.parsed;
-      } catch (_) { close = null; }
-      const title = (close && typeof close.title === 'string' && close.title.trim()) ? close.title.trim().slice(0, 10)
-        : ((card && card.title) || ('第' + idx + '章'));
-      const entry = {
-        index: idx,
-        title,
-        fromTurn: state.chapter.startTurn,
-        toTurn: state.turn,
-        summary: close && typeof close.summary === 'string' ? close.summary.trim().slice(0, 400) : '',
-        bridge: close && typeof close.bridge === 'string' ? close.bridge.trim().slice(0, 40) : '',
-      };
-      state.chapters = (Array.isArray(state.chapters) ? state.chapters : []).filter((c) => c && c.index !== idx).concat([entry]);
-      // 规划下一章。
-      let nextCard = null;
-      try {
-        const wc = writingMode.writingCall(cfg, 'fine');
-        const np = await callParsed(llm.PURPOSES.CHAPTER_PLAN, wc.model,
-          prompts.buildNextChapterMessages(state, { recentRecords: records.slice(-2), dueThreads: dueThreadsOf(state) }),
-          { index: idx + 1 }, usages, { extraBody: wc.extraBody });
-        nextCard = outlineMod.normalizeChapterCard(np.parsed, idx + 1);
-      } catch (_) { nextCard = null; }
-      const outline = state.outline && typeof state.outline === 'object' ? state.outline : { chapters: [] };
-      const chapters = Array.isArray(outline.chapters) ? outline.chapters.slice() : [];
-      if (!nextCard) {
-        nextCard = chapters.find((c) => c && c.index === idx + 1)
-          || { index: idx + 1, title: '第' + (idx + 1) + '章', goal: '顺着眼下的局面继续', start: entry.bridge || '', beats: [], end: '', question: '', avoid: [] };
-      }
-      const pos = chapters.findIndex((c) => c && c.index === idx + 1);
-      if (pos >= 0) chapters[pos] = nextCard; else chapters.push(nextCard);
-      outline.chapters = chapters;
-      state.outline = outline;
-      state.chapter = { index: idx + 1, startTurn: state.turn + 1, turns: 0 };
+      const plan = await planChapterClose(worldId, state);
+      applyChapterClose(state, plan);
       store.saveWorld(dataDir, state);
     } catch (_) {
       // 收章失败不影响玩家：下一回合还是当前章，满 7 节会再试。
     }
+  }
+
+  // 收章要调两次模型（章摘要 + 下一章章卡），只读 state，不改它。返回 { idx, closedTurn, entry, nextCard }。
+  async function planChapterClose(worldId, state) {
+    const usages = [];
+    const idx = state.chapter.index;
+    const card = outlineMod.currentCard(state);
+    const events = store.readEvents(dataDir, worldId);
+    const records = visibleEventRecords(events).filter((e) => e && e.type !== 'undo'
+      && Number(e.life) === Number(state.life) && typeof e.narration === 'string' && e.narration
+      && e.turn >= state.chapter.startTurn && e.turn <= state.turn);
+    let close = null;
+    try {
+      const lc = writingMode.ledgerCall(cfg);
+      const cp = await callParsed(llm.PURPOSES.CHAPTER_CLOSE, lc.model,
+        prompts.buildChapterCloseMessages(state, records, card), { index: idx }, usages, { extraBody: lc.extraBody });
+      close = cp.parsed;
+    } catch (_) { close = null; }
+    const title = (close && typeof close.title === 'string' && close.title.trim()) ? close.title.trim().slice(0, 10)
+      : ((card && card.title) || ('第' + idx + '章'));
+    const entry = {
+      index: idx,
+      title,
+      fromTurn: state.chapter.startTurn,
+      toTurn: state.turn,
+      summary: close && typeof close.summary === 'string' ? close.summary.trim().slice(0, 400) : '',
+      bridge: close && typeof close.bridge === 'string' ? close.bridge.trim().slice(0, 40) : '',
+    };
+    // 规划下一章（要看到刚写好的这一章摘要）。
+    const draft = JSON.parse(JSON.stringify(state));
+    draft.chapters = (Array.isArray(draft.chapters) ? draft.chapters : []).filter((c) => c && c.index !== idx).concat([entry]);
+    let nextCard = null;
+    try {
+      const wc = writingMode.writingCall(cfg, 'fine');
+      const np = await callParsed(llm.PURPOSES.CHAPTER_PLAN, wc.model,
+        prompts.buildNextChapterMessages(draft, { recentRecords: records.slice(-2), dueThreads: dueThreadsOf(draft) }),
+        { index: idx + 1 }, usages, { extraBody: wc.extraBody });
+      nextCard = outlineMod.normalizeChapterCard(np.parsed, idx + 1);
+    } catch (_) { nextCard = null; }
+    return { idx, closedTurn: state.turn, entry, nextCard };
+  }
+
+  // 把收章结果写进 state（调用方持有世界锁并负责保存）。state 可以比规划时多走了几回合：
+  // 多出来的回合算进新的一章。
+  function applyChapterClose(state, plan) {
+    const idx = plan.idx;
+    const entry = plan.entry;
+    state.chapters = (Array.isArray(state.chapters) ? state.chapters : []).filter((c) => c && c.index !== idx).concat([entry]);
+    const outline = state.outline && typeof state.outline === 'object' ? state.outline : { chapters: [] };
+    const chapters = Array.isArray(outline.chapters) ? outline.chapters.slice() : [];
+    let nextCard = plan.nextCard;
+    if (!nextCard) {
+      nextCard = chapters.find((c) => c && c.index === idx + 1)
+        || { index: idx + 1, title: '第' + (idx + 1) + '章', goal: '顺着眼下的局面继续', start: entry.bridge || '', beats: [], end: '', question: '', avoid: [] };
+    }
+    const pos = chapters.findIndex((c) => c && c.index === idx + 1);
+    if (pos >= 0) chapters[pos] = nextCard; else chapters.push(nextCard);
+    outline.chapters = chapters;
+    state.outline = outline;
+    state.chapter = { index: idx + 1, startTurn: plan.closedTurn + 1, turns: Math.max(0, (Number(state.turn) || 0) - plan.closedTurn) };
+  }
+
+  // 爽剧模式的收章不占世界锁（模型调用要二十多秒，不能让玩家的下一集等着）：
+  // 在锁外规划，写回时才进锁；这期间玩家多走的回合算进新的一章。撤回到收章之前的回合会回到旧章，之后再收一次。
+  const pendingChapterClose = new Set();
+  function closeChapterDetached(worldId) {
+    if (pendingChapterClose.has(worldId)) return;
+    pendingChapterClose.add(worldId);
+    (async () => {
+      const snap = loadState(worldId);
+      if (!snap || !snap.chapter || snap.awaitingRebirth) return;
+      if (!(snap.chapter.pendingClose || snap.chapter.turns >= 7)) return;
+      const plan = await planChapterClose(worldId, snap);
+      await store.withWorldLock(worldId, async () => {
+        const cur = loadState(worldId);
+        if (!cur || !cur.chapter || cur.awaitingRebirth) return;
+        if (cur.chapter.index !== plan.idx || Number(cur.life) !== Number(snap.life) || (Number(cur.turn) || 0) < plan.closedTurn) return;
+        applyChapterClose(cur, plan);
+        store.saveWorld(dataDir, cur);
+      });
+    })().catch(() => {}).finally(() => pendingChapterClose.delete(worldId));
   }
 
   // 选出身：只在第 0 回合、还没选过时允许；属性按出身重新分配，多带一件起始物品。

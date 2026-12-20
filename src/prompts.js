@@ -1310,7 +1310,7 @@ function buildShuangWriterMessages(state, ctx) {
 
   const one = ['剧名《' + title + '》，现在写第 ' + nextTurn + ' 集' + (card && card.title ? '（第 ' + card.index + ' 章《' + card.title + '》）' : '') + '。'];
   one.push('读者这回合的行动：' + action);
-  one.push('这一集就要写出这个行动的结果，700~1000 字，写到钩子就停。');
+  one.push('这一集就要写出这个行动的结果：只写一场戏，700~1000 字，绝不超过 1100 字——宁可少写一个场面，也要停在钩子上。');
   if (c.timeSkip) one.push('这一集是时间跳跃：从此刻起过去' + (c.timeSkip.label || '一段时间') + '，读者对这段时间的打算是「' + (c.timeSkip.plan || '按眼下的日子发育') + '」。先用几句话概写这段日子，把积累结算清楚，再落到跳跃结束时一个具体的、让人眼热的时刻。可以写到 1100 字。');
 
   const two = [];

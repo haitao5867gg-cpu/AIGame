@@ -1666,7 +1666,7 @@ p.narration.sys-msg.sys-ding{border-left-color:var(--sys-gold);color:#fff3cf!imp
 .shuang-form-tag{font-family:var(--sans);font-size:11px;letter-spacing:.14em;color:var(--sys)}
 .wc-shuang{display:inline-block;font-family:var(--sans);font-size:11px;font-weight:700;color:#06202c;background:var(--sys);border-radius:5px;padding:0 6px;margin-left:6px;vertical-align:middle}
 
-@media(max-width:600px){
+@media (max-width:600px){
   .sys-hud{margin:6px 0 8px;padding:7px 10px;gap:8px;font-size:12px}
   .sys-hud-exp{width:54px}
   .sys-hud-task{display:none}
