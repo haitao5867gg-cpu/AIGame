@@ -170,7 +170,8 @@ test('导演节拍：玩家行动优先、开局显威、经验满了升级、�
   // 久没大爽点
   const dry = JSON.parse(JSON.stringify(sh));
   dry.director.bigSince = 4;
-  assert.ok(shuang.directorBrief({ shuang: dry, turn: 6, clock: { day: 2 } }, { nextTurn: 7 }).beats.some((x) => x.includes('没有大爽点')));
+  assert.ok(shuang.directorBrief({ shuang: dry, turn: 8, clock: { day: 2 } }, { nextTurn: 9 }).beats.some((x) => x.includes('没有大爽点')));
+  assert.ok(!shuang.directorBrief({ shuang: dry, turn: 6, clock: { day: 2 } }, { nextTurn: 7 }).beats.some((x) => x.includes('没有大爽点'))); // 每三集催一次
 });
 
 test('公开视图：有面板，没有导演账本；还没到的灾变只露最近一个', () => {
@@ -181,7 +182,7 @@ test('公开视图：有面板，没有导演账本；还没到的灾变只露�
   assert.equal(pub.shuang.director, undefined);
   assert.equal(pub.shuang.power, shuang.powerOf(sh));
   assert.equal(pub.shuang.expNeed, 100);
-  assert.deepEqual([1, 2, 3, 4, 5].map(shuang.expNeed), [100, 160, 240, 340, 460]);
+  assert.deepEqual([1, 2, 3, 4, 5].map(shuang.expNeed), [100, 130, 170, 220, 280]);
   assert.deepEqual(pub.shuang.doom.timeline, [{ day: 7, event: '寒潮降临', past: false }]);
   assert.equal(JSON.stringify(pub).includes('slights'), false);
   // 普通世界不带 shuang
