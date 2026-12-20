@@ -361,7 +361,12 @@
   function buildPrologueOpts(state) {
     var origins = Array.isArray(state.origins) ? state.origins : [];
     var chosen = !!(state.character && state.character.origin);
-    return {
+    var shuangOpts = (typeof Shuang !== 'undefined' && Shuang.on(state)) ? {
+      labels: ['这场末日', '你是谁', '你要什么', '此刻'],
+      tip: '怎么玩：每一集点一个选项（狠 / 阴 / 稳），或者自己写你想做的事——想怎么爽就怎么爽。右上「角色」里能看系统面板和清算名单。',
+      startLabel: '开播',
+    } : {};
+    return Object.assign(shuangOpts, {
       origins: origins,
       chosen: chosen,
       recommend: originRecommend(origins, profileData),
@@ -378,7 +383,7 @@
           return w;
         });
       },
-    };
+    });
   }
 
   async function showGame(id) {
@@ -656,6 +661,14 @@
   }
 
   function appendOpening(text) {
+    // 爽剧模式：开场戏按段落排，里面的系统提示和正文里一样做成系统框。
+    if (typeof Shuang !== 'undefined' && Shuang.on(currentState)) {
+      var wrap = el('div', 'narration-block opening-block');
+      splitByBlankLines(text).forEach(function (para) { wrap.appendChild(el('p', 'narration', para)); });
+      Shuang.decorate(wrap);
+      pageTarget().appendChild(wrap);
+      return;
+    }
     pageTarget().appendChild(el('p', 'opening', text));
   }
 

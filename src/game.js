@@ -620,7 +620,7 @@ function createGame(cfg, dataDir) {
     return store.withWorldLock(id, async () => {
       const usages = [];
       stageHook('world');
-      const wp = await callParsedLive(
+      const buildOnce = () => callParsedLive(
         'world', worldModel,
         isShuang
           ? shuangMod.buildWorldMessages(seed, { name: givenName, appearance: givenAppearance, identity: shuangExtra })
@@ -632,6 +632,14 @@ function createGame(cfg, dataDir) {
         { extraBody: isShuang ? Object.assign(writingMode.writingCall(cfg, 'fast').extraBody, { max_tokens: 8000 }) : writingMode.writingCall(cfg, 'fine').extraBody },
         hk.onProgress,
       );
+      let wp = await buildOnce();
+      if (isShuang) {
+        // 爽剧模式不思考直接写，偶尔会漏掉顶层的 bible / apex（实测约二十次一次）：能修就修，修不了重写一次。
+        if (!shuangMod.repairWorldOutput(wp.parsed)) {
+          wp = await buildOnce();
+          shuangMod.repairWorldOutput(wp.parsed);
+        }
+      }
       const hero = wp.parsed.hero && typeof wp.parsed.hero === 'object' ? wp.parsed.hero : {};
       const name = givenName || (typeof hero.name === 'string' && hero.name.trim() ? hero.name.trim().slice(0, 12) : '') || '无名旅人';
       const appearance = givenAppearance || (typeof hero.appearance === 'string' && hero.appearance.trim() ? hero.appearance.trim().slice(0, 40) : '') || '一袭布衣';

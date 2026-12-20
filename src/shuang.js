@@ -260,7 +260,28 @@ function initShuang(raw, opts) {
   };
   const firstTask = normTask(r.first_task, 0);
   if (firstTask) sh.tasks.push(firstTask);
+  // 开场的三个选项：模型没给就用第一个任务兜底，保证一进来就有得点。
+  sh.choices = normChoices(r.first_choices);
+  if (!sh.choices.length) {
+    sh.choices = [
+      { tone: '狠', text: '直接去找最近的那个仇人，当面把话说清楚' },
+      { tone: '阴', text: '先装作什么都没发生，暗中摸清身边人的底' },
+      { tone: '稳', text: firstTask ? ('先完成系统的第一个任务：' + firstTask.title).slice(0, 30) : '先把眼前能拿到的物资和好处都拿到手' },
+    ];
+  }
   return sh;
+}
+
+function normChoices(raw) {
+  const choices = [];
+  for (const ch of Array.isArray(raw) ? raw : []) {
+    if (!isObj(ch)) continue;
+    const text = str(ch.text, 30);
+    const tone = ['狠', '阴', '稳'].includes(ch.tone) ? ch.tone : ['狠', '阴', '稳'][choices.length % 3];
+    if (text && !choices.some((x) => x.text === text)) choices.push({ tone, text });
+    if (choices.length >= 3) break;
+  }
+  return choices;
 }
 
 function normSkill(raw, turn) {
@@ -279,8 +300,10 @@ function normTask(raw, turn) {
 
 // ---- 数值 ----
 
+// 升到下一级要的经验：前几级很快（一两集一级，先让玩家尝到甜头），越往后越慢。100、130、170、220、280、350……封顶 3000。
 function expNeed(level) {
-  return clamp(100 + 20 * (int(level, 1) - 1), 100, 400);
+  const n = Math.max(0, int(level, 1) - 1);
+  return clamp(100 + 25 * n + 5 * n * n, 100, 3000);
 }
 
 function attrSum(sh) {
@@ -387,10 +410,11 @@ function applyLedger(prev, raw, ctx) {
     if (old && GRADES.indexOf(g) > GRADES.indexOf(old.grade)) { gains.skillsUp.push({ name: old.name, from: old.grade, to: g }); old.grade = g; }
   }
 
-  // 任务：先结算完成 / 作废的，再接新的（同时最多 3 个）。
+  // 任务（同时最多 3 个）：先结算 / 作废面板上原有的，再接新的，最后结算「这一集发布又当场完成」的。
+  const doneLeft = [];
   for (const t of Array.isArray(r.tasks_done) ? r.tasks_done : []) {
     const old = findTask(sh.tasks, t);
-    if (!old) continue;
+    if (!old) { doneLeft.push(t); continue; }
     sh.tasks = sh.tasks.filter((x) => x !== old);
     gains.tasksDone.push({ title: old.title, reward: old.reward });
   }
@@ -399,15 +423,22 @@ function applyLedger(prev, raw, ctx) {
     if (old) sh.tasks = sh.tasks.filter((x) => x !== old);
   }
   sh.tasks = sh.tasks.filter((x) => turn - int(x.turn, 0) < TASK_STALE_TURNS);
+  const added = [];
   for (const t of Array.isArray(r.tasks_add) ? r.tasks_add : []) {
     const task = normTask(t, turn);
     if (!task || sh.tasks.some((x) => x.title === task.title)) continue;
-    if (sh.tasks.length >= TASKS_MAX) sh.tasks.shift();
     sh.tasks.push(task);
-    gains.tasksNew.push({ title: task.title, goal: task.goal, reward: task.reward });
-    if (gains.tasksNew.length >= 2) break;
+    added.push(task);
+    if (added.length >= 2) break;
   }
-
+  for (const t of doneLeft) {
+    const fresh = findTask(added.filter((x) => sh.tasks.includes(x)), t);
+    if (!fresh) continue;
+    sh.tasks = sh.tasks.filter((x) => x !== fresh);
+    gains.tasksDone.push({ title: fresh.title, reward: fresh.reward });
+  }
+  gains.tasksNew = added.filter((x) => sh.tasks.includes(x)).map((x) => ({ title: x.title, goal: x.goal, reward: x.reward }));
+  while (sh.tasks.length > TASKS_MAX) sh.tasks.shift();
   // 清算名单：新仇人、还没还回去的账、这一集谁付了代价。
   for (const e of Array.isArray(r.enemy_add) ? r.enemy_add : []) {
     if (!isObj(e)) continue;
@@ -552,14 +583,7 @@ function applyLedger(prev, raw, ctx) {
   }
 
   // 下一集的选项（三种口味）。
-  const choices = [];
-  for (const ch of Array.isArray(r.choices) ? r.choices : []) {
-    if (!isObj(ch)) continue;
-    const text = str(ch.text, 30);
-    const tone = ['狠', '阴', '稳'].includes(ch.tone) ? ch.tone : ['狠', '阴', '稳'][choices.length % 3];
-    if (text && !choices.some((x) => x.text === text)) choices.push({ tone, text });
-    if (choices.length >= 3) break;
-  }
+  const choices = normChoices(r.choices);
   sh.choices = choices; // 记账失败或没给选项时清空，不让上一集的旧选项留在界面上
 
   // 导演账本。
@@ -666,14 +690,16 @@ const WORLD_RULES = [
   ' "shuang":{"system":{"name":"系统名 ≤10 字","persona":"系统说话的口吻 ≤24 字","core":"系统的核心玩法，一句话 ≤60 字","currency":"系统货币名 ≤4 字"},',
   '  "skills":[{"name":"≤8 字","grade":"F|E|D","desc":"≤30 字"}],',
   '  "first_task":{"title":"≤12 字","goal":"≤40 字","reward":"≤30 字，写具体"},',
+  '  "first_choices":[{"tone":"狠","text":"≤24 字"},{"tone":"阴","text":"≤24 字"},{"tone":"稳","text":"≤24 字"}],',
   '  "base":{"name":"主角的落脚点 ≤10 字"},',
   '  "enemies":[{"name":"和 npcs 里的名字一致","role":"和主角的关系 ≤14 字","grudge":"他对主角做过什么 ≤50 字","tier":1}],',
   '  "doom":{"name":"这场末日叫什么 ≤10 字","timeline":[{"day":1,"event":"≤30 字"}]}}}',
   '要求：',
   '0. 全部用大白话：短句，直说，不用比喻和形容词堆砌，不用生僻词；像短剧的旁白和台词，一听就懂。人名用常见的现代中文名（两到三个字），地名、据点名、系统名都要朴素直白（如「天誉小区」「顶楼的家」「末日仓储系统」），不要造怪词。',
   '1. 主角开局处在被人踩的位置（被背叛、被看轻、被排挤），但读者一上来就握着别人没有的东西——系统，以及（如果是重生）对未来的记忆。主角只在开场戏之前受气，从第一集起不再吃哑巴亏。',
-  '2. shuang.enemies 给 4~5 个要清算的人，必须分三层：tier 1 给 2 个，是身边的小人（势利的亲戚、抢功的同事、翻脸的邻居、劈腿的前任），两三集内就能打脸；tier 2 给 1~2 个，是有点势力的（小头目、管事的、夺走主角一切的那个人）；tier 3 只给 1 个，是幕后或最强的对头，开局够不着。每个人的 grudge 要具体、让人看了就来气（抢了什么、当众说过什么、怎么害的），一句话说清。他们全部要出现在 bible.npcs 里（名字一致），voice 写出各自的嚣张法；npcs 里另外给 1~2 个可以成为同伴的人（被别人看轻但有真本事，或真心对主角好的）。',
+  '2. shuang.enemies 给 4~5 个要清算的人，必须分三层：tier 1 给 2 个，是身边的小人（势利的亲戚、抢功的同事、翻脸的邻居、劈腿的前任），两三集内就能打脸；tier 2 给 1~2 个，是有点势力的（小头目、管事的、夺走主角一切的那个人）；tier 3 只给 1 个，是幕后或最强的对头，开局够不着。每个人的 grudge 要具体、让人看了就来气（抢了什么、当众说过什么、怎么害的），一句话说清。他们全部要出现在 bible.npcs 里（名字一致），voice 写出各自的嚣张法；npcs 里另外给 2 个可以成为同伴的人：一个是被别人看轻但有真本事的（医生、技师、退伍兵这类），一个是真心对主角好、上一世或此前帮过他的人（可以是让人眼前一亮的异性）。',
   '3. shuang.system：系统只有主角看得见；persona 是它说话的口吻（如「冷冰冰的机械音，偶尔毒舌」「热情过头的客服腔」）；core 写清怎么变强，要简单到一句话能懂（如「击杀怪物得进化点，自由加点；完成任务开宝箱」「收纳的物资越多，仓库和安全屋等级越高」）。skills 给 1 个开局技能（新手礼包里的，品级 F~D，名字直白）。first_task 是系统发的第一个任务：马上能动手、一集就能完成，奖励写具体数字（如「力量 +3，生存点 +100」）。系统面板的属性固定是四项：力量、敏捷、体质、精神（普通成年人各 10），奖励里提到属性时只用这四个名字。',
+  '3b. shuang.first_choices 是开场戏结束后主角可以马上做的三件事，以「你」的口吻写成可以直接执行的一句行动，贴着开场戏的结尾：「狠」= 正面硬刚、当场立威；「阴」= 扮猪吃虎、设局让对方自己跳坑；「稳」= 先发育（囤货、升级、建据点、完成第一个任务）。',
   '4. shuang.doom.timeline 给 5~7 个由近到远的灾变节点（第几天发生什么，一次比一次狠，每条一句大白话）。重生或提前知情的开局，第一个节点放在第 3~7 天（给主角留出准备的时间）；灾变当天开场的，第一个节点就是第 1 天。start.facts 里写上最近的一个节点。',
   '5. bible.start.situation 是开场戏，150~230 字，用第二人称「你」，分成几个短段（段与段之间用 \\n\\n）：第一段三四句写完主角此前的憋屈或上一世的死法，只点一两个害他的人的名字，写他们做的最扎心的那一个动作或那一句话；第二段写此刻（「再睁眼，你回到了……」或灾变刚刚开始）；然后是系统绑定——用单独成行的【叮！……】写两三条（绑定成功、新手礼包里具体有什么）；最后一两句把第一件可以马上动手的事送到主角眼前（手机响了、门被敲响、货架就在眼前）。JSON 字符串里换行一律写成 \\n。',
   '6. prologue 四段给读者看，每段都是大白话：world = 这场末日是什么样的（2~3 句）；me = 你是谁、之前有多憋屈、现在手里握着什么（2~3 句，用「你」）；goal = 你要什么（活下去、变强、让那些人付出代价，1~2 句）；now = 眼下该做的第一件事（1~2 句，和 start.situation 的结尾一致）。',
@@ -692,6 +718,28 @@ function buildWorldMessages(seed, input) {
     { role: 'system', content: WORLD_RULES },
     { role: 'user', content: user },
   ];
+}
+
+// 建世界输出的修补（原地改 parsed）：apex 缺了给一个默认的；bible 被摊平在顶层（有 start / npcs）就收回去。
+// 返回 true 表示现在有可用的 bible（带开场戏）。
+function repairWorldOutput(parsed) {
+  if (!isObj(parsed)) return false;
+  if (!isObj(parsed.bible) && isObj(parsed.start) && Array.isArray(parsed.npcs)) {
+    const bible = {};
+    for (const k of ['title', 'tone', 'rules', 'places', 'factions', 'npcs', 'start', 'prologue', 'eventThemes']) {
+      if (parsed[k] !== undefined) bible[k] = parsed[k];
+    }
+    parsed.bible = bible;
+  }
+  if (!isObj(parsed.apex)) parsed.apex = { title: '末世之主', hint: '活到最后，站到最高处', condition: { attrs: { 声望: 30 } } };
+  // shuang 段被写进了 bible 里面：提出来。
+  if (!isObj(parsed.shuang) && isObj(parsed.bible) && isObj(parsed.bible.shuang)) {
+    parsed.shuang = parsed.bible.shuang;
+    delete parsed.bible.shuang;
+  }
+  if (!isObj(parsed.hero) && isObj(parsed.bible) && isObj(parsed.bible.hero)) parsed.hero = parsed.bible.hero;
+  const b = parsed.bible;
+  return isObj(b) && isObj(b.start) && typeof b.start.situation === 'string' && b.start.situation.trim().length > 20;
 }
 
 // ---- 提示词：隐藏大纲 ----
@@ -725,9 +773,10 @@ function notesText(state) {
 }
 
 // ---- 提示词：写正文 ----
+// 篇幅：目标是每集 900~1200 字。实测模型总比要求多写四到八成，所以提示词里写的是 500~750 字。
 
 const WRITER_RULES = [
-  '1. 用第二人称「你」写主角。这是短剧，不是长篇：每集 700~1000 字（大约 20~28 个短段落），1000 字是硬上限——写到 900 字还没到钩子，立刻用两三句收住。前情里有的集写长了，不要学它们的长度。一集只写一场戏：一个地点、一次交锋或一次大收获，写完就接钩子；读者的行动里有好几件事时，挑最爽的那一件写足，其余一两句带过。短剧的节奏：头两句就进事，不铺垫天气和心情；对白多、段落短，关键的一句话单独成段。',
+  '1. 用第二人称「你」写主角。这是短剧，不是长篇：每集 500~750 字（大约 16~22 个短段落），750 字是硬上限——写到 650 字还没到钩子，立刻用两三句收住。前情里有的集写长了，不要学它们的长度。一集只写一场戏：一个地点、一次交锋或一次大收获，写完就接钩子；读者的行动里有好几件事时，挑最爽的那一件写足，其余一两句带过。短剧的节奏：头两句就进事，不铺垫天气和心情；对白多、段落短，关键的一句话单独成段。',
   '2. 读者这回合的行动，这一集就写出结果，而且要比读者想的更顺、更狠、收获更大。把主角做了什么写进正文——不看读者的输入也能读懂。主角说话做事干脆，不犹豫、不说教、不自我怀疑；读者没写的重大决定不替他做。',
   '3. 每集一个主爽点（见任务书），写足三步：① 对方先把话说满、把姿态摆足；② 事实当场摆出来，快，不拖；③ 反应——在场的人怎么看、怎么改口、怎么后怕，给具体的人、具体的一句话（「他……他一只手就……」「哥，刚才是我嘴贱」），不要只写「众人震惊」。',
   '4. 兑现必须在这一集之内：铺垫（对方嚣张、设局、试探、探路）最多占前三分之一，后面必须写到结果当场落地——对方栽了、东西到手了、局收网了。不许整集都在观察、套话、对峙而没有结果；悬念只留给最后两三句的钩子。读者选的是设局、扮猪吃虎这类迂回的做法，也要在这一集就让对方跳进坑里、当场现形。',
@@ -738,6 +787,7 @@ const WRITER_RULES = [
   '8. 变强要看得见：数值涨了，马上用一件具体的事比出来——以前搬不动的现在单手拎，以前要躲的现在一脚踹飞；别人为半瓶水拼命，主角的仓库按吨算。',
   '9. 对头要让人来气：嘴脸具体（抢功、克扣、当众羞辱、翻脸不认人），台词嚣张但像真人说的；挨了收拾之后的狼狈也要具体。',
   '10. 时间走得快：眼前的事办完了、接下来没有要紧的戏，就用一句话把时间往前推（「当天夜里」「第三天一早」），直接落到下一个有戏的时刻；准备、赶路、等待不展开写。时间、地点和前文连贯。',
+  '10b. 钱、车、人手这类现实条件，用一句话交代来路（刷卡、贷款、卖房、系统给的），别凭空冒出来。',
   '11. 只写主角看得见、听得见的；系统和作者笔记里读者还不知道的东西，第一次出现时要让主角当场得知或想起。',
   '12. 去掉 AI 腔：不用「缓缓、淡淡、微微、仿佛」这类词，段尾不加感悟，不解释爽点的意义，不写「你知道，从这一刻起……」这种旁白。',
   '13. 结尾停在钩子上（见任务书）：一句话、一个人、一条系统提示，让人非看下一集不可；不出选择题，不做总结。',
@@ -812,7 +862,7 @@ function directorBrief(state, ctx) {
   const lvSince = int(dir.lvSince, 0);
   if (c.timeSkip) {
     beats.push('这是一段时间跳跃：这段日子的积累要一次结算清楚——升了几级、属性涨到多少、据点和物资变成什么样，用系统提示列出来，再落到一个让旁人看傻眼的具体时刻。');
-  } else if ((sh.exp >= expNeed(sh.level) || lvSince >= 3) && sh.level < LEVEL_MAX) {
+  } else if ((sh.exp >= expNeed(sh.level) || lvSince >= (sh.level < 6 ? 2 : 3)) && sh.level < LEVEL_MAX) {
     beats.push((sh.exp >= expNeed(sh.level) ? '主角的经验已经满了' : '主角已经 ' + lvSince + ' 集没升级了') + '：这一集里让系统宣布升到 Lv.' + (sh.level + 1) + '（最好卡在最要劲的关头——临阵突破，或刚打完就升），奖励写具体（属性各加几点、解锁什么），并马上用一件事比出升级前后的差别。');
   }
 
@@ -824,7 +874,8 @@ function directorBrief(state, ctx) {
   for (let i = 0; i < fresh.length && pick.length < 3; i++) pick.push(fresh[(turn * 5 + i * 7) % fresh.length]);
   const uniq = Array.from(new Set(pick));
   const menu = uniq.map((k) => '「' + BEATS[k].name + '」' + BEATS[k].how).join('\n· ');
-  if (bigSince >= 3 && turn > 3) {
+  // 大爽点每三集催一次就够了（集集都催，写手会把每一集都写成「最重的一集」，反而没有起伏）。
+  if (bigSince >= 3 && turn > 3 && turn % 3 === 0) {
     beats.push('已经 ' + bigSince + ' 集没有大爽点了：这一集给一个够劲的——清算名单上的人当众栽一个翻不了身的大跟头（丢了靠山、丢了地盘、跪下求饶），或者主角亮出让全场安静的实力，或者一次翻倍的大丰收。写得比前几集都重。');
   } else if (since >= 1 && turn > 1) {
     beats.push('上一集的爽点不够劲：这一集必须痛快兑现一次。');
@@ -891,7 +942,7 @@ function directorBrief(state, ctx) {
 
   // 篇幅：上一集写长了就点名提醒（模型会照着前情的长度越写越长）。
   const lastChars = int(dir.lastChars, 0);
-  const lengthNote = lastChars > 1250 ? '上一集写了 ' + lastChars + ' 字，超了。这一集写到 900 字左右就接钩子收住，别再超过 1000 字。' : '';
+  const lengthNote = lastChars > 1150 ? '上一集写了 ' + lastChars + ' 字，超了很多。这一集写到 600 字左右就接钩子收住，绝不超过 750 字。' : '';
 
   return { panel: panelText(sh), enemies: enemiesText(sh), doom, beats, ending, tropes: tropesText(sh), must, lengthNote };
 }
@@ -910,7 +961,7 @@ function ledgerRules(state) {
     ' "title":"给这一集起个短剧式的标题，≤12 字，点出这一集最爽的那一下（如「一铲子镇住全楼」「前女友跪了」），不带「第几集」",',
     ' "panel":{"level":' + sh.level + ',"exp":' + sh.exp + ',"attrs":{' + ATTRS.map((a) => '"' + a + '":' + sh.attrs[a]).join(',') + '},"points":' + sh.points + '}（正文结束时系统面板的最新数值：等级、这一级已有的经验、四项属性、' + sh.system.currency + '。正文里系统提示写了新值的照抄新值——比如【敏捷 +4：10→14】就把敏捷写成 14，花掉或赚到' + sh.system.currency + '就写剩下的数；正文没提到的项照抄这里的原值。主角自己把点数加到属性上也算），',
     ' "skills_add":[{"name":"≤8 字","grade":"F|E|D|C|B|A|S|SS|SSS","desc":"≤30 字"}]（新学会的技能；已有技能升品也写在这里，给新品级），',
-    ' "tasks_add":[{"title":"≤12 字","goal":"≤40 字","reward":"≤30 字"}]（系统新发布的任务，照正文写），',
+    ' "tasks_add":[{"title":"≤12 字","goal":"≤40 字","reward":"≤30 字"}]（系统新发布的任务，照正文写；同一集里发布又当场完成的，这里和 tasks_done 都要记），',
     ' "tasks_done":["已完成任务的标题，照抄面板里「进行中的任务」的标题"]（正文里系统宣布任务完成、或任务的目标明显已经达成，都要记）,"tasks_drop":["作废、过期或被新任务取代的任务标题"],',
     ' "enemy_hits":[{"name":"清算名单里的名字","how":"打脸|重创|跪服|清算","note":"≤20 字，他这回怎么栽的"}]（只记这一集正文里亲自出场、并且当场吃了瘪或付了代价的人，正文里没出场的人不要记；彻底收拾掉——死了、废了、跪地认主、再也翻不了身——才写 跪服 或 清算），',
     ' "enemy_add":[{"name":"≤8 字","role":"≤14 字","grudge":"≤40 字","tier":1~3}]（正文里新出现的、明摆着要和主角作对的人），',
@@ -937,6 +988,7 @@ function ledgerPanel(state) {
 const SUGGEST_NOTE = '这是「末世 + 系统」的爽剧：三条建议分别是「狠」（正面硬刚、当场立威）、「阴」（扮猪吃虎、设局借刀）、「稳」（囤货、升级、建设、收人），都要让主角占便宜，贴着眼下的局面。';
 
 module.exports = {
+  repairWorldOutput,
   chapterReport,
   tropesOf, GENERIC_TROPES,
   ATTRS, ATTR_START, GRADES, BEATS, BEAT_KEYS, HOOKS, OPENERS,

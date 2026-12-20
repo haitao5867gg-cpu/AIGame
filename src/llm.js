@@ -313,6 +313,7 @@ function mockShuangWorld(m) {
       system: { name: '末日仓储系统', persona: '冷冰冰的机械音，偶尔毒舌', core: '收纳的物资越多，仓库和安全屋等级越高；完成任务开宝箱', currency: '生存点' },
       skills: [{ name: '初级格斗', grade: 'F', desc: '出手更快更准' }],
       first_task: { title: '第一桶金', goal: '今天之内囤下第一批够吃一年的物资', reward: '体质 +3，安全屋图纸' },
+      first_choices: [{ tone: '狠', text: '回周倩一个字：滚' }, { tone: '阴', text: '假装还爱她，约她明天见面' }, { tone: '稳', text: '不理手机，直奔仓储超市扫货' }],
       base: { name: '顶楼的家' },
       enemies: [
         { name: '周倩', role: '前女友', grudge: '上一世笑着把你推出门外', tier: 1 },
