@@ -343,7 +343,7 @@ test('系统成长路线和战力榜：到级解锁、名次只升不降', () =>
   s4.level = 4; s4.exp = shuang.expNeed(4);
   const b = shuang.directorBrief({ shuang: s4, turn: 5, clock: { day: 1 } }, { nextTurn: 6 });
   assert.ok(b.beats.some((x) => x.includes('解锁新功能「抽奖」')));
-  assert.ok(b.panel.includes('下一个要解锁的功能：Lv.5「抽奖」') && b.panel.includes('幸存者战力榜'));
+  assert.ok(b.panel.includes('下一个要解锁的功能：Lv.5「抽奖」') && !b.panel.includes('战力榜'));
 });
 
 // ---- 整条链路（模拟模型） ----
