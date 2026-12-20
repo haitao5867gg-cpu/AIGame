@@ -1714,3 +1714,16 @@ p.narration.sys-msg.sys-ding{border-left-color:var(--sys-gold);color:#fff3cf!imp
 .chapter-report-sum{margin-top:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,.1);color:rgba(230,247,255,.72);font-size:13px;line-height:1.7}
 
 .prologue-tip{margin:14px 0 4px;padding:10px 12px;border-radius:10px;font-family:var(--sans);font-size:13px;line-height:1.7;color:var(--sys-2);background:rgba(6,20,30,.6);border:1px solid var(--sys-line)}
+
+/* 爽剧模式：战力榜名次、系统成长路线 */
+.sys-rank{margin-top:6px;color:#9dffb8;font-size:13px;font-variant-numeric:tabular-nums}
+.sys-unlock{display:flex;align-items:center;gap:10px;padding:6px 0;border-top:1px dashed rgba(255,255,255,.1);opacity:.62}
+.sys-unlock:first-of-type{border-top:none}
+.sys-unlock.on{opacity:1}
+.sys-unlock-lv{flex:none;width:3.4em;text-align:center;padding:2px 0;border-radius:6px;font-size:12px;font-weight:700;color:rgba(230,247,255,.8);border:1px solid rgba(255,255,255,.25)}
+.sys-unlock.on .sys-unlock-lv{color:#1a1405;background:var(--sys-gold);border-color:var(--sys-gold)}
+.sys-unlock-body{flex:1;min-width:0}
+.sys-unlock-name{color:#fff;font-size:14px;font-weight:600}
+.sys-unlock-desc{color:rgba(230,247,255,.62);font-size:12px;line-height:1.5}
+.sys-unlock-state{flex:none;font-size:12px;color:rgba(159,240,255,.75)}
+.sys-unlock.on .sys-unlock-state{color:var(--sys-gold)}

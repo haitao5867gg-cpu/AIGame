@@ -311,6 +311,29 @@ test('导演：清算名单好几集没动就把下一个送上门（先弱后�
   assert.ok(d.beats.some((x) => x.includes('【秦岳】')));
 });
 
+test('系统成长路线和战力榜：到级解锁、名次只升不降', () => {
+  const sh = shuang.initShuang({ unlocks: [{ level: 5, name: '抽奖', desc: '抽技能' }, { level: 2, name: '商城', desc: '买东西' }] }, {});
+  assert.deepEqual(sh.unlocks.map((u) => u.level), [2, 5]);
+  assert.equal(shuang.initShuang({}, {}).unlocks.length, 4); // 模型没给用默认路线
+  const a = shuang.applyLedger(sh, { panel: { level: 2 } }, { turn: 3 });
+  assert.deepEqual(a.gains.unlocks.map((u) => u.name), ['商城']);
+  assert.equal(a.shuang.unlocks[0].turn, 3);
+  assert.equal(shuang.applyLedger(a.shuang, {}, { turn: 4 }).gains.unlocks.length, 0); // 只报一次
+  assert.ok(a.gains.rank.to < a.gains.rank.from);
+  assert.equal(shuang.rankOf(100), 2000000);
+  assert.ok(shuang.rankOf(1000) < 20000 && shuang.rankOf(1000) > 5000);
+  assert.equal(shuang.rankOf(10000000), 1);
+  const pub = shuang.publicShuang({ shuang: a.shuang, clock: { day: 1 } });
+  assert.equal(pub.rank, shuang.rankOf(pub.power));
+  assert.deepEqual(pub.unlocks.map((u) => u.unlocked), [true, false]);
+  // 导演：下一级正好解锁功能时要郑重宣布
+  const s4 = JSON.parse(JSON.stringify(a.shuang));
+  s4.level = 4; s4.exp = shuang.expNeed(4);
+  const b = shuang.directorBrief({ shuang: s4, turn: 5, clock: { day: 1 } }, { nextTurn: 6 });
+  assert.ok(b.beats.some((x) => x.includes('解锁新功能「抽奖」')));
+  assert.ok(b.panel.includes('下一个要解锁的功能：Lv.5「抽奖」') && b.panel.includes('幸存者战力榜'));
+});
+
 // ---- 整条链路（模拟模型） ----
 test('建世界：mode=shuang 用预设开局，带系统面板，不等大纲、不给出身、不设专属状态', async (t) => {
   const { g, dataDir, calls } = makeGame(t);

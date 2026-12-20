@@ -260,6 +260,8 @@ function initShuang(raw, opts) {
   };
   const firstTask = normTask(r.first_task, 0);
   if (firstTask) sh.tasks.push(firstTask);
+  // 系统成长路线：到这些等级解锁新功能（面板上看得见，给玩家一个盼头）。
+  sh.unlocks = normUnlocks(r.unlocks);
   // 开场的三个选项：模型没给就用第一个任务兜底，保证一进来就有得点。
   sh.choices = normChoices(r.first_choices);
   if (!sh.choices.length) {
@@ -270,6 +272,34 @@ function initShuang(raw, opts) {
     ];
   }
   return sh;
+}
+
+const DEFAULT_UNLOCKS = Object.freeze([
+  { level: 3, name: '系统商城', desc: '用系统货币兑换物资、装备和图纸' },
+  { level: 5, name: '技能抽奖', desc: '每升一级抽一次技能，品级随缘' },
+  { level: 8, name: '据点核心', desc: '据点自动防御，可以扩建和招人' },
+  { level: 12, name: '领域', desc: '范围之内，一切敌人被压制' },
+]);
+
+function normUnlocks(raw) {
+  const out = [];
+  for (const u of Array.isArray(raw) ? raw : []) {
+    if (!isObj(u)) continue;
+    const name = str(u.name, 10);
+    const level = clamp(int(u.level, 0), 2, 60);
+    if (!name || out.some((x) => x.level === level || x.name === name)) continue;
+    out.push({ level, name, desc: str(u.desc, 30), turn: 0 });
+    if (out.length >= 6) break;
+  }
+  const list = out.length >= 2 ? out : DEFAULT_UNLOCKS.map((u) => ({ level: u.level, name: u.name, desc: u.desc, turn: 0 }));
+  return list.sort((a, b) => a.level - b.level);
+}
+
+// 幸存者战力榜上的名次：只由战力算出来（战力 100 约排两百万名，1000 约一万两千名，两万以上进前二十）。
+// 纯粹是给玩家看的「名次往上蹿」，不参与任何判定。
+function rankOf(power) {
+  const p = Math.max(100, int(power, 100));
+  return Math.max(1, Math.round(2000000 / Math.pow(p / 100, 2.2)));
 }
 
 function normChoices(raw) {
@@ -556,6 +586,11 @@ function applyLedger(prev, raw, ctx) {
       if (got < need) { sh.attrs[a] = int(sh.attrs[a], ATTR_START) + (need - got); gains.attrs[a] = need; }
     }
   }
+  // 升到了解锁等级：系统成长路线上的功能点亮。
+  gains.unlocks = [];
+  for (const u of Array.isArray(sh.unlocks) ? sh.unlocks : []) {
+    if (!u.turn && sh.level >= u.level) { u.turn = turn || 1; gains.unlocks.push({ name: u.name, desc: u.desc, level: u.level }); }
+  }
   // 清算了名单上的人、或一口气连升两级以上：一定是大爽点。
   if (gains.enemies.some((e) => e.done && e.fresh) || ups >= 2) thrill = 3;
   const gainedSomething = used > 0 || gains.skills.length > 0 || gains.stock.length > 0 || gains.allies.length > 0;
@@ -609,6 +644,7 @@ function applyLedger(prev, raw, ctx) {
   gains.epTitle = epTitle;
   gains.hook = hook;
   gains.power = { from: before.power, to: after.power };
+  gains.rank = { from: rankOf(before.power), to: rankOf(after.power) };
   sh.last = gains;
   return { shuang: sh, gains };
 }
@@ -657,6 +693,8 @@ function publicShuang(state) {
     exp: sh.exp,
     expNeed: expNeed(sh.level),
     power: powerOf(sh),
+    rank: rankOf(powerOf(sh)),
+    unlocks: (Array.isArray(sh.unlocks) ? sh.unlocks : []).map((u) => ({ level: u.level, name: u.name, desc: u.desc, unlocked: sh.level >= u.level, turn: u.turn || 0 })),
     attrs: Object.assign({}, sh.attrs),
     attrBase: ATTR_START,
     points: sh.points,
@@ -690,6 +728,7 @@ const WORLD_RULES = [
   ' "shuang":{"system":{"name":"系统名 ≤10 字","persona":"系统说话的口吻 ≤24 字","core":"系统的核心玩法，一句话 ≤60 字","currency":"系统货币名 ≤4 字"},',
   '  "skills":[{"name":"≤8 字","grade":"F|E|D","desc":"≤30 字"}],',
   '  "first_task":{"title":"≤12 字","goal":"≤40 字","reward":"≤30 字，写具体"},',
+  '  "unlocks":[{"level":3,"name":"≤8 字","desc":"≤24 字"},{"level":5,…},{"level":8,…},{"level":12,…}],',
   '  "first_choices":[{"tone":"狠","text":"≤24 字"},{"tone":"阴","text":"≤24 字"},{"tone":"稳","text":"≤24 字"}],',
   '  "base":{"name":"主角的落脚点 ≤10 字"},',
   '  "enemies":[{"name":"和 npcs 里的名字一致","role":"和主角的关系 ≤14 字","grudge":"他对主角做过什么 ≤50 字","tier":1}],',
@@ -700,6 +739,7 @@ const WORLD_RULES = [
   '2. shuang.enemies 给 4~5 个要清算的人，必须分三层：tier 1 给 2 个，是身边的小人（势利的亲戚、抢功的同事、翻脸的邻居、劈腿的前任），两三集内就能打脸；tier 2 给 1~2 个，是有点势力的（小头目、管事的、夺走主角一切的那个人）；tier 3 只给 1 个，是幕后或最强的对头，开局够不着。每个人的 grudge 要具体、让人看了就来气（抢了什么、当众说过什么、怎么害的），一句话说清。他们全部要出现在 bible.npcs 里（名字一致），voice 写出各自的嚣张法；npcs 里另外给 2 个可以成为同伴的人：一个是被别人看轻但有真本事的（医生、技师、退伍兵这类），一个是真心对主角好、上一世或此前帮过他的人（可以是让人眼前一亮的异性）。',
   '3. shuang.system：系统只有主角看得见；persona 是它说话的口吻（如「冷冰冰的机械音，偶尔毒舌」「热情过头的客服腔」）；core 写清怎么变强，要简单到一句话能懂（如「击杀怪物得进化点，自由加点；完成任务开宝箱」「收纳的物资越多，仓库和安全屋等级越高」）。skills 给 1 个开局技能（新手礼包里的，品级 F~D，名字直白）。first_task 是系统发的第一个任务：马上能动手、一集就能完成，奖励写具体数字（如「力量 +3，生存点 +100」）。系统面板的属性固定是四项：力量、敏捷、体质、精神（普通成年人各 10），奖励里提到属性时只用这四个名字。',
   '3b. shuang.first_choices 是开场戏结束后主角可以马上做的三件事，以「你」的口吻写成可以直接执行的一句行动，贴着开场戏的结尾：「狠」= 正面硬刚、当场立威；「阴」= 扮猪吃虎、设局让对方自己跳坑；「稳」= 先发育（囤货、升级、建据点、完成第一个任务）。',
+  '3c. shuang.unlocks 是系统的成长路线：主角升到 3、5、8、12 级时系统各解锁一项新功能（如 商城、抽奖、自动防御、领域），一项比一项厉害，贴合这个系统的核心玩法，名字直白，desc 一句话说清它能干什么。',
   '4. shuang.doom.timeline 给 5~7 个由近到远的灾变节点（第几天发生什么，一次比一次狠，每条一句大白话）。重生或提前知情的开局，第一个节点放在第 3~7 天（给主角留出准备的时间）；灾变当天开场的，第一个节点就是第 1 天。start.facts 里写上最近的一个节点。',
   '5. bible.start.situation 是开场戏，150~230 字，用第二人称「你」，分成几个短段（段与段之间用 \\n\\n）：第一段三四句写完主角此前的憋屈或上一世的死法，只点一两个害他的人的名字，写他们做的最扎心的那一个动作或那一句话；第二段写此刻（「再睁眼，你回到了……」或灾变刚刚开始）；然后是系统绑定——用单独成行的【叮！……】写两三条（绑定成功、新手礼包里具体有什么）；最后一两句把第一件可以马上动手的事送到主角眼前（手机响了、门被敲响、货架就在眼前）。JSON 字符串里换行一律写成 \\n。',
   '6. prologue 四段给读者看，每段都是大白话：world = 这场末日是什么样的（2~3 句）；me = 你是谁、之前有多憋屈、现在手里握着什么（2~3 句，用「你」）；goal = 你要什么（活下去、变强、让那些人付出代价，1~2 句）；now = 眼下该做的第一件事（1~2 句，和 start.situation 的结尾一致）。',
@@ -777,9 +817,10 @@ function notesText(state) {
 
 const WRITER_RULES = [
   '1. 用第二人称「你」写主角。这是短剧，不是长篇：每集 500~750 字（大约 16~22 个短段落），750 字是硬上限——写到 650 字还没到钩子，立刻用两三句收住。前情里有的集写长了，不要学它们的长度。一集只写一场戏：一个地点、一次交锋或一次大收获，写完就接钩子；读者的行动里有好几件事时，挑最爽的那一件写足，其余一两句带过。短剧的节奏：头两句就进事，不铺垫天气和心情；对白多、段落短，关键的一句话单独成段。',
-  '2. 读者这回合的行动，这一集就写出结果，而且要比读者想的更顺、更狠、收获更大。把主角做了什么写进正文——不看读者的输入也能读懂。主角说话做事干脆，不犹豫、不说教、不自我怀疑；读者没写的重大决定不替他做。',
+  '2. 读者这回合的行动，这一集就写出结果，而且要比读者想的更顺、更狠、收获更大。「超出预期」指的是这件事的结果更好，不是换一件事做：读者说先踩点、明天再动手，就写踩点（踩出意外之喜、顺手捞到一笔），不要替他当场动手；读者说放人，就放。把主角做了什么写进正文——不看读者的输入也能读懂。主角说话做事干脆，不犹豫、不说教、不自我怀疑；读者没写的重大决定不替他做。',
   '3. 每集一个主爽点（见任务书），写足三步：① 对方先把话说满、把姿态摆足；② 事实当场摆出来，快，不拖；③ 反应——在场的人怎么看、怎么改口、怎么后怕，给具体的人、具体的一句话（「他……他一只手就……」「哥，刚才是我嘴贱」），不要只写「众人震惊」。',
   '4. 兑现必须在这一集之内：铺垫（对方嚣张、设局、试探、探路）最多占前三分之一，后面必须写到结果当场落地——对方栽了、东西到手了、局收网了。不许整集都在观察、套话、对峙而没有结果；悬念只留给最后两三句的钩子。读者选的是设局、扮猪吃虎这类迂回的做法，也要在这一集就让对方跳进坑里、当场现形。',
+  '4a. 发育的集（囤货、升级、建设、练级、开箱）也要有人看见：安排一个见证的人——邻居、路人、同伴、对头的眼线、送货的师傅——亲眼看到成果并给出反应（眼馋、不信、改口、回去报信）；新到手的能力、设施、装备当场用一次，用一件具体的事证明它有多强。不要一整集只有主角一个人和系统提示。',
   '4b. 场面要大，别写成邻里口角：争的是整仓的物资、一栋楼、一个据点、一条命；小人可以拿小事挑衅，主角的回击和收获必须是大的、看得见的。',
   '5. 主角不吃哑巴亏：对头可以嚣张、可以人多，但这一集结束时占便宜的必须是主角。真要写主角受挫，只能写成结尾的钩子，下一集就还回去。',
   '6. 系统是主角独有的：系统提示单独成行，写成【叮！……】或【系统：……】，口吻按任务书里的设定。每集 2~5 条，只在要紧处出现，别连刷一长串：同类的收获合并成一条，一条里最多列三四样，挑最值钱、数量最吓人的写（【收纳完成：冻肉 3 吨、大米 5 吨、矿泉水 2000 桶……共计 12 吨】）。系统的设定前后一致（说了无限仓库就别再写剩余空间）。',
@@ -788,6 +829,7 @@ const WRITER_RULES = [
   '9. 对头要让人来气：嘴脸具体（抢功、克扣、当众羞辱、翻脸不认人），台词嚣张但像真人说的；挨了收拾之后的狼狈也要具体。',
   '10. 时间走得快：眼前的事办完了、接下来没有要紧的戏，就用一句话把时间往前推（「当天夜里」「第三天一早」），直接落到下一个有戏的时刻；准备、赶路、等待不展开写。时间、地点和前文连贯。',
   '10b. 钱、车、人手这类现实条件，用一句话交代来路（刷卡、贷款、卖房、系统给的），别凭空冒出来。',
+  '10c. 前后要接得上：这一集的开头必须接住上一集结尾的钩子（钩子里来的人、响的电话、出的事，先交代清楚）；第一次出场的人用半句话交代他是谁、和主角什么关系；前情里已经被收拾服帖的人，不要没有缘由地又硬气起来。',
   '11. 只写主角看得见、听得见的；系统和作者笔记里读者还不知道的东西，第一次出现时要让主角当场得知或想起。',
   '12. 去掉 AI 腔：不用「缓缓、淡淡、微微、仿佛」这类词，段尾不加感悟，不解释爽点的意义，不写「你知道，从这一刻起……」这种旁白。',
   '13. 结尾停在钩子上（见任务书）：一句话、一个人、一条系统提示，让人非看下一集不可；不出选择题，不做总结。',
@@ -811,6 +853,12 @@ function panelText(sh) {
     '系统「' + sh.system.name + '」（口吻：' + sh.system.persona + '）：' + sh.system.core,
     '当前面板：Lv.' + sh.level + '（经验 ' + sh.exp + '/' + need + '，升到 Lv.' + (sh.level + 1) + ' 之后下一级需要 ' + expNeed(sh.level + 1) + '）；' + ATTRS.map((a) => a + ' ' + sh.attrs[a]).join('、') + '（普通成年人各 ' + ATTR_START + '）；' + sh.system.currency + ' ' + sh.points,
   ];
+  const unlocks = Array.isArray(sh.unlocks) ? sh.unlocks : [];
+  const got = unlocks.filter((u) => sh.level >= u.level);
+  const nextUnlock = unlocks.find((u) => sh.level < u.level);
+  if (got.length) lines.push('系统已解锁的功能：' + got.map((u) => u.name + '（' + u.desc + '）').join('；'));
+  if (nextUnlock) lines.push('下一个要解锁的功能：Lv.' + nextUnlock.level + '「' + nextUnlock.name + '」（' + nextUnlock.desc + '）——还没解锁，主角现在不能用。');
+  lines.push('幸存者战力榜：主角现在大约排第 ' + rankOf(powerOf(sh)) + ' 名（偶尔借系统播报或旁人的嘴带一句名次的变化，别每集都提，也不要写别的具体名次数字）。');
   if (sh.skills.length) lines.push('技能：' + sh.skills.map((s) => s.name + '（' + s.grade + ' 级' + (s.desc ? '，' + s.desc : '') + '）').join('；'));
   if (sh.tasks.length) lines.push('进行中的任务：' + sh.tasks.map((t) => '「' + t.title + '」' + t.goal + (t.reward ? '，奖励：' + t.reward : '')).join('；'));
   if (sh.base && (sh.base.name || sh.base.facilities.length)) lines.push('据点：' + (sh.base.name || '落脚点') + ' Lv.' + sh.base.level + (sh.base.facilities.length ? '（' + sh.base.facilities.join('、') + '）' : ''));
@@ -864,6 +912,8 @@ function directorBrief(state, ctx) {
     beats.push('这是一段时间跳跃：这段日子的积累要一次结算清楚——升了几级、属性涨到多少、据点和物资变成什么样，用系统提示列出来，再落到一个让旁人看傻眼的具体时刻。');
   } else if ((sh.exp >= expNeed(sh.level) || lvSince >= (sh.level < 6 ? 2 : 3)) && sh.level < LEVEL_MAX) {
     beats.push((sh.exp >= expNeed(sh.level) ? '主角的经验已经满了' : '主角已经 ' + lvSince + ' 集没升级了') + '：这一集里让系统宣布升到 Lv.' + (sh.level + 1) + '（最好卡在最要劲的关头——临阵突破，或刚打完就升），奖励写具体（属性各加几点、解锁什么），并马上用一件事比出升级前后的差别。');
+    const hit = (Array.isArray(sh.unlocks) ? sh.unlocks : []).find((u) => u.level === sh.level + 1);
+    if (hit) beats.push('升到 Lv.' + hit.level + ' 时，系统解锁新功能「' + hit.name + '」（' + hit.desc + '）：用系统提示郑重宣布，并让主角当场用一次，写出它第一次生效的样子。');
   }
 
   // 爽点轮换：不重复最近两集用过的类型。
@@ -988,6 +1038,7 @@ function ledgerPanel(state) {
 const SUGGEST_NOTE = '这是「末世 + 系统」的爽剧：三条建议分别是「狠」（正面硬刚、当场立威）、「阴」（扮猪吃虎、设局借刀）、「稳」（囤货、升级、建设、收人），都要让主角占便宜，贴着眼下的局面。';
 
 module.exports = {
+  rankOf, normUnlocks,
   repairWorldOutput,
   chapterReport,
   tropesOf, GENERIC_TROPES,
