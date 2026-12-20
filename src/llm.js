@@ -38,6 +38,18 @@ const PURPOSES = Object.freeze({
   SHUANG_PLAN: 'shuang-plan',     // 爽剧模式：写正文前的分镜（快速模型）
 });
 
+// 网关报错给玩家看的话：欠费 / Key 失效这类「谁玩都不行」的情况说人话，并点明要主人处理；其余照旧带原文。
+function gatewayErrorMessage(status, text) {
+  const raw = clip(String(text == null ? '' : text), 200);
+  if ((status === 401 || status === 402 || status === 403) && /arrears|insufficient|balance|quota|欠费|余额/i.test(raw)) {
+    return '对话模型的网关账户欠费了，暂时写不了新内容——请主人给网关充值（网关原话：' + raw + '）';
+  }
+  if (status === 401 || status === 403) {
+    return '对话模型的网关拒绝了这把 Key（' + status + '），暂时写不了新内容——请主人检查 Key（网关原话：' + raw + '）';
+  }
+  return 'LLM 接口返回 ' + status + '：' + raw;
+}
+
 // 由 seed 派生少量差异，保证「同一输入 → 同一输出」的确定性。
 function hash(s) {
   let h = 2166136261 >>> 0;
@@ -1081,7 +1093,7 @@ function createClient(cfg, dataDir) {
       let text = '';
       try { text = await resp.text(); } catch (_) { /* 忽略读取错误 */ }
       clearTimeout(timer);
-      const e = new Error(`LLM 接口返回 ${resp.status}：${clip(text, 200)}`);
+      const e = new Error(gatewayErrorMessage(resp.status, text));
       e.status = 502;
       e.expose = true;
       throw e;
@@ -1161,7 +1173,7 @@ function createClient(cfg, dataDir) {
     if (!resp.ok) {
       let text = '';
       try { text = await resp.text(); } catch (_) { /* 忽略读取错误 */ }
-      const e = new Error(`LLM 接口返回 ${resp.status}：${clip(text, 200)}`);
+      const e = new Error(gatewayErrorMessage(resp.status, text));
       e.status = 502;
       e.expose = true;
       throw e;
@@ -1411,6 +1423,7 @@ function createClient(cfg, dataDir) {
 }
 
 module.exports = {
+  gatewayErrorMessage,
   createClient, PURPOSES, parseExtraBody, summarizeToday, summarizePlayers, summarizeAdult, cloudflareNeuronsToday,
   createNarrationDecoder, decodeNarration, readSSE, adaptAdultBody,
 };

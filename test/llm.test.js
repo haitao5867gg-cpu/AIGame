@@ -357,3 +357,10 @@ test('mockTurn：overstep/event/settlement 分支的 npc_updates 证据始终合
   const src = fs.readFileSync(path.join(__dirname, '..', 'src/llm.js'), 'utf8');
   assert.match(src, /narration\.includes\(npcEvidence\)/, 'mock 对固定 evidence 有实际 narration 守卫');
 });
+
+test('网关报错：欠费和 Key 被拒说人话，其余带原文', () => {
+  const { gatewayErrorMessage } = require('../src/llm.js');
+  assert.match(gatewayErrorMessage(401, 'Request denied by Key Auth check. Consumer account is in arrears'), /欠费.*请主人给网关充值.*arrears/);
+  assert.match(gatewayErrorMessage(403, 'forbidden'), /拒绝了这把 Key（403）/);
+  assert.equal(gatewayErrorMessage(500, 'boom'), 'LLM 接口返回 500：boom');
+});
