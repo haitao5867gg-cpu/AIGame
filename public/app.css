@@ -1729,3 +1729,11 @@ p.narration.sys-msg.sys-ding{border-left-color:var(--sys-gold);color:#fff3cf!imp
 .sys-unlock.on .sys-unlock-state{color:var(--sys-gold)}
 /* 每集标题单独占一行，不和印章挤 */
 .settle-ep{flex:1 0 100%;order:9;white-space:normal;font-size:16px;margin-top:2px}
+/* 爽剧模式：手机上状态条保持一行 */
+@media (max-width:600px){
+  .sys-hud{flex-wrap:nowrap;overflow:hidden}
+  .sys-hud-name{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .sys-hud-lv,.sys-hud-power,.sys-hud-points{flex:none;white-space:nowrap}
+  .sys-hud-exp{width:34px}
+  .sys-hud-up{display:none}
+}

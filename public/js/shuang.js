@@ -375,7 +375,8 @@ var Shuang = (function () {
     // 高光时刻。
     if (sh.moments && sh.moments.length) {
       var moSec = section('高光时刻', sh.moments.length + ' 次');
-      sh.moments.slice().reverse().forEach(function (m) {
+      // 只列最近 12 次，再早的在选集里翻。
+      sh.moments.slice(-12).reverse().forEach(function (m) {
         var b = el('button', 'sys-moment');
         b.type = 'button';
         b.appendChild(el('span', 'sys-moment-beat', (m.beatName || '爽点') + (m.thrill >= 3 ? ' ★' : '')));

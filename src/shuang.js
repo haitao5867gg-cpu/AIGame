@@ -25,6 +25,7 @@ const TITLES_MAX = 6;
 const MOMENTS_MAX = 40;
 const FACILITIES_MAX = 10;
 const LEVEL_MAX = 99;
+const UNLOCKS_MAX = 12; // 系统成长路线最多这么多项（含路线走完后的系统进阶）
 
 // 爽点类型：key 给记账用，name 给玩家看，how 给写手看。
 const BEATS = Object.freeze({
@@ -480,7 +481,13 @@ function applyLedger(prev, raw, ctx) {
   for (const e of Array.isArray(r.enemy_add) ? r.enemy_add : []) {
     if (!isObj(e)) continue;
     const name = str(e.name, 12);
-    if (!name || findByName(sh.enemies, name) || sh.enemies.length >= ENEMIES_MAX) continue;
+    if (!name || findByName(sh.enemies, name)) continue;
+    if (sh.enemies.length >= ENEMIES_MAX) {
+      // 名单满了：把最早清算掉的那个挪走给新对头腾位置；一个清算掉的都没有就不收。
+      const gone = sh.enemies.filter((x) => x.status === 'done').sort((x, y) => int(x.turn, 0) - int(y.turn, 0))[0];
+      if (!gone) continue;
+      sh.enemies = sh.enemies.filter((x) => x !== gone);
+    }
     sh.enemies.push({ name, role: str(e.role, 20), grudge: str(e.grudge, 60), tier: clamp(int(e.tier, 2), 1, 3), status: 'open', hits: 0, note: '', turn });
   }
   const HOW = { '打脸': 'hit', '重创': 'hit', '跪服': 'done', '清算': 'done', hit: 'hit', done: 'done' };
@@ -595,6 +602,13 @@ function applyLedger(prev, raw, ctx) {
   }
   // 升到了解锁等级：系统成长路线上的功能点亮。
   gains.unlocks = [];
+  // 路线走完之后的系统进阶：正文里系统新解锁的功能（记账给 unlock_add），接在路线后面。
+  if (isObj(r.unlock_add) && Array.isArray(sh.unlocks) && sh.unlocks.every((u) => sh.level >= u.level)) {
+    const name = str(r.unlock_add.name, 10);
+    if (name && !sh.unlocks.some((u) => u.name === name) && sh.unlocks.length < UNLOCKS_MAX) {
+      sh.unlocks.push({ level: sh.level, name, desc: str(r.unlock_add.desc, 30), turn: 0 });
+    }
+  }
   for (const u of Array.isArray(sh.unlocks) ? sh.unlocks : []) {
     if (!u.turn && sh.level >= u.level) { u.turn = turn || 1; gains.unlocks.push({ name: u.name, desc: u.desc, level: u.level }); }
   }
@@ -642,7 +656,10 @@ function applyLedger(prev, raw, ctx) {
     if (s && !loose.includes(s)) loose.push(s);
     if (loose.length >= 2) break;
   }
+  const beatCounts = Object.assign({}, isObj(dir.beatCounts) ? dir.beatCounts : {});
+  if (beat) beatCounts[beat] = int(beatCounts[beat], 0) + 1;
   sh.director = {
+    beatCounts,
     loose,
     enemySince: gains.enemies.length ? 0 : int(dir.enemySince, 0) + 1,
     lastChars: int(c.chars, 0),
@@ -655,6 +672,11 @@ function applyLedger(prev, raw, ctx) {
     hooks,
   };
 
+  // 灾变节点：到了日子的、这一集被章节推着提前降临的，都记为已发生。
+  if (isObj(sh.doom)) {
+    const forced = c.doomForced === true ? 1 : 0;
+    sh.doom.done = clamp(Math.max(doomDone(sh, c.day), int(sh.doom.done, 0) + forced), 0, sh.doom.timeline.length);
+  }
   sh.powerPeak = powerOf(sh);
   const after = { power: sh.powerPeak, level: sh.level, points: sh.points };
   gains.beat = beat;
@@ -669,6 +691,13 @@ function applyLedger(prev, raw, ctx) {
   gains.rank = { from: rankOf(before.power), to: rankOf(after.power) };
   sh.last = gains;
   return { shuang: sh, gains };
+}
+
+// 灾变时间表上已经发生了几个节点：到了日子的算，被章节推着「提前降临」的也算（doom.done 只增不减）。
+function doomDone(sh, day) {
+  const tl = sh && sh.doom && Array.isArray(sh.doom.timeline) ? sh.doom.timeline : [];
+  const byDay = tl.filter((t) => t.day <= int(day, 1)).length;
+  return clamp(Math.max(byDay, int(sh && sh.doom && sh.doom.done, 0)), 0, tl.length);
 }
 
 // ---- 章末战报 ----
@@ -702,10 +731,11 @@ function publicShuang(state) {
   if (!isShuang(state)) return undefined;
   const sh = state.shuang;
   const day = state.clock && Number.isSafeInteger(state.clock.day) ? state.clock.day : 1;
+  // 末日时间表：已经发生的全公开；还没发生的只露最近的一件（主角「记得」的），其余不剧透。
+  const doneCount = doomDone(sh, day);
   const timeline = (sh.doom && Array.isArray(sh.doom.timeline) ? sh.doom.timeline : [])
-    // 末日时间表：已经到了的全公开；还没到的，重生类主角「记得」最近的一件，其余不剧透。
-    .filter((t, i, arr) => t.day <= day || arr.findIndex((x) => x.day > day) === i)
-    .map((t) => ({ day: t.day, event: t.event, past: t.day <= day }));
+    .filter((t, i) => i <= doneCount)
+    .map((t, i) => ({ day: t.day, event: t.event, past: i < doneCount }));
   return {
     v: 1,
     pack: sh.pack,
@@ -847,7 +877,9 @@ const WRITER_RULES = [
   '5. 主角不吃哑巴亏：对头可以嚣张、可以人多，但这一集结束时占便宜的必须是主角。真要写主角受挫，只能写成结尾的钩子，下一集就还回去。',
   '6. 系统是主角独有的：系统提示单独成行，写成【叮！……】或【系统：……】，口吻按任务书里的设定。每集 2~5 条，只在要紧处出现，别连刷一长串：同类的收获合并成一条，一条里最多列三四样，挑最值钱、数量最吓人的写（【收纳完成：冻肉 3 吨、大米 5 吨、矿泉水 2000 桶……共计 12 吨】）。系统的设定前后一致（说了无限仓库就别再写剩余空间）。',
   '7. 每集至少一样已经到手的收益（只发布新任务不算），写进系统提示里结算清楚，带数字：属性、技能、成批的物资、据点设施、新的同伴、系统货币——哪怕这一集读者只是在说话、在等。所有数值从任务书的面板接着往上写，变了就写出新值（【力量 +3：12→15】【经验 +60：90/100】）；升一级要的经验按面板，一集最多升一级，升级后经验从 0 重新攒；每升一级，系统固定给四项属性各 +3（写进升级提示里，另外的奖励再加）；属性奖励直接加到四项属性上，不发「自由属性点」「待分配点」这类要读者自己记的东西（面板上没有这一栏）——读者说要加点，就拿这一集的奖励或系统货币当场加，写出加完的新值；不要写「战力」的数字和战力榜的具体名次（面板会自己算）。',
+  '7b. 奖励要换花样，别每集都是「属性 +N」：新技能、老技能升品、称号、据点的新设施、手下觉醒新本事、稀有装备、新地盘、系统的新功能，轮着来；越往后奖励越要配得上主角的身份（开局是一箱饼干，后期是一座仓库、一支队伍）。',
   '8. 变强要看得见：数值涨了，马上用一件具体的事比出来——以前搬不动的现在单手拎，以前要躲的现在一脚踹飞；别人为半瓶水拼命，主角的仓库按吨算。',
+  '8b. 账要算到底：同一个对头被收拾过两三次之后，就该有个了结（死、废、跪服、被自己人抛弃、滚出这片地方），不要让每个对头都放一句「你等着」然后跑掉、下次再来。名单上的人一个个划掉，才有清算的痛快。',
   '9. 对头要让人来气：嘴脸具体（抢功、克扣、当众羞辱、翻脸不认人），台词嚣张但像真人说的；挨了收拾之后的狼狈也要具体。',
   '10. 时间走得快：眼前的事办完了、接下来没有要紧的戏，就用一句话把时间往前推（「当天夜里」「第三天一早」），直接落到下一个有戏的时刻；准备、赶路、等待不展开写。时间、地点和前文连贯。',
   '10b. 钱、车、人手这类现实条件，用一句话交代来路（刷卡、贷款、卖房、系统给的），别凭空冒出来。',
@@ -948,7 +980,14 @@ function directorBrief(state, ctx) {
     if (ahead.length) beats.push('这段时间里升到对应等级时，系统会解锁：' + ahead.map((u) => 'Lv.' + u.level + '「' + u.name + '」（' + u.desc + '）').join('；') + '。升到了就在结算里郑重宣布，并写出它生效的样子；没升到就不要提前写。');
   } else if ((sh.exp >= expNeed(sh.level) || lvSince >= (sh.level < 6 ? 2 : 3)) && sh.level < LEVEL_MAX) {
     beats.push((sh.exp >= expNeed(sh.level) ? '主角的经验已经满了' : '主角已经 ' + lvSince + ' 集没升级了') + '：这一集里让系统宣布升到 Lv.' + (sh.level + 1) + '（最好卡在最要劲的关头——临阵突破，或刚打完就升），奖励写具体（属性各加几点、解锁什么），并马上用一件事比出升级前后的差别。');
-    const hit = (Array.isArray(sh.unlocks) ? sh.unlocks : []).find((u) => u.level === sh.level + 1);
+    // 逢五的等级是技能的大台阶：长局里技能品级一直停在 D、C，变强不够看。
+    if ((sh.level + 1) % 5 === 0) beats.push('Lv.' + (sh.level + 1) + ' 是个大台阶：升级时让主角的一个招牌技能连跳品级（比如 D 级直接到 B 级），或者拿到一个 B 级以上的新技能，写出它和以前完全不是一个档次的效果。');
+    const allUnlocks = Array.isArray(sh.unlocks) ? sh.unlocks : [];
+    const lastUnlock = allUnlocks.length ? allUnlocks[allUnlocks.length - 1].level : 0;
+    if (allUnlocks.length && allUnlocks.length < UNLOCKS_MAX && sh.level + 1 > lastUnlock && (sh.level + 1 - lastUnlock) % 4 === 0) {
+      beats.push('系统的成长路线已经走完了：升到 Lv.' + (sh.level + 1) + ' 时让系统迎来一次进阶，解锁一项全新的、比之前都厉害的功能（你来设计，贴合这个系统的玩法，名字直白），郑重宣布并让主角当场用一次。');
+    }
+    const hit = allUnlocks.find((u) => u.level === sh.level + 1);
     if (hit) beats.push('升到 Lv.' + hit.level + ' 时，系统解锁新功能「' + hit.name + '」（' + hit.desc + '）：用系统提示郑重宣布，并让主角当场用一次，写出它第一次生效的样子。');
   }
 
@@ -957,8 +996,17 @@ function directorBrief(state, ctx) {
   const fresh = BEAT_KEYS.filter((k) => !avoid.includes(k));
   const pick = [];
   // 按回合号做确定性的轮换（同一状态重试得到同样的建议，便于测试）。
-  for (let i = 0; i < fresh.length && pick.length < 3; i++) pick.push(fresh[(turn * 5 + i * 7) % fresh.length]);
-  const uniq = Array.from(new Set(pick));
+  // 每三集指定一种用得最少的爽点（长局里打脸和碾压会占到八成），放在菜单第一位；读者想歇着的集除外。
+  let want = '';
+  if (!quiet && turn > 3 && turn % 3 === 1) {
+    const counts = isObj(dir.beatCounts) ? dir.beatCounts : {};
+    const pool = BEAT_KEYS.filter((k) => k !== 'faceslap' && k !== 'crush' && k !== 'levelup' && !avoid.includes(k));
+    pool.sort((a, b) => (int(counts[a], 0) - int(counts[b], 0)) || (BEAT_KEYS.indexOf(a) - BEAT_KEYS.indexOf(b)));
+    want = pool[0] || '';
+    if (want) pick.push(want);
+  }
+  for (let i = 0; i < fresh.length && pick.length < 4; i++) pick.push(fresh[(turn * 5 + i * 7) % fresh.length]);
+  const uniq = Array.from(new Set(pick)).slice(0, 3);
   const menu = uniq.map((k) => '「' + BEATS[k].name + '」' + BEATS[k].how).join('\n· ');
   // 大爽点每三集催一次就够了（集集都催，写手会把每一集都写成「最重的一集」，反而没有起伏）。
   if (!quiet && bigSince >= 3 && turn > 3 && turn % 3 === 0) {
@@ -973,6 +1021,8 @@ function directorBrief(state, ctx) {
   else if (since >= 1 && turn > 1) must = '上一集只有铺垫、没有痛快的爽点：这一集必须把结果当场兑现，不许再只留悬念。';
   beats.push('这一集的爽点，从下面挑最贴合读者行动的一种来写（最近用过的是：' + (avoid.map((k) => BEATS[k].name).join('、') || '无') + '，别重复）：\n· ' + menu);
 
+  if (want) beats.push('换个花样：这一集的主爽点优先写成「' + BEATS[want].name + '」（上面菜单里的第一种）。只要读者的行动碰得上就这么写——打脸、碾压最近用得太多了；实在碰不上再用别的。');
+
   // 同一种爽点连着用了两集：点名换掉。
   if (recent.length >= 2 && recent[recent.length - 1] === recent[recent.length - 2] && BEATS[recent[recent.length - 1]]) {
     beats.push('最近两集的主爽点都是「' + BEATS[recent[recent.length - 1]].name + '」，读者要腻了：这一集换一种（上面三种里挑），不要再以「' + BEATS[recent[recent.length - 1]].name + '」为主。');
@@ -986,7 +1036,16 @@ function directorBrief(state, ctx) {
   const target = reachable[0] || null;
   const targetGap = target ? turn - int(target.turn, 0) : 0;
   const enemySince = int(dir.enemySince, 0);
+  // 被打脸够多次还没了结的人：这一集只要他在场就彻底了结，别再让他放句狠话跑掉。
+  const overdue = openEnemies.filter((e) => int(e.hits, 0) >= (e.tier >= 3 ? 4 : (e.tier === 2 ? 3 : 2)))
+    .sort((a, b) => int(b.hits, 0) - int(a.hits, 0))[0];
+  if (overdue && !quiet) {
+    beats.push('【' + overdue.name + '】已经被主角收拾过 ' + overdue.hits + ' 次了，还在蹦跶。这一集只要他出场，就把这笔账彻底了结——死、废、跪服认主、被自己人抛弃或被赶出这片地方，写成翻不了身的结局；不许再让他放一句狠话走人。' + '读者的行动要是明说了放他一马，就照读者的。');
+  }
   let enemyHook = '';
+  if (openEnemies.length <= 1 && turn > 6 && !quiet) {
+    beats.push('清算名单快清完了：这一集里（或在结尾的钩子里）引出一个比之前所有对头都强的新对头——有名字、有势力，并且已经对主角做了一件让人来气的事（抢了他的人或货、放话要吞并他、害了他护着的人）。写清楚他是谁、凭什么嚣张。');
+  }
   if (target && turn >= 2) {
     const who = '【' + target.name + '】（' + (target.role || '清算名单上的人') + '——' + target.grudge + '）';
     if (quiet) {
@@ -999,6 +1058,11 @@ function directorBrief(state, ctx) {
     }
   }
 
+  // 称号：长局里系统几乎从不发称号——每八集提醒发一个（最多留 6 个）。
+  if (!quiet && turn > 4 && turn % 8 === 5) {
+    beats.push('这一集系统顺手授予主角一个称号（≤6 字，贴合他最近干的最出名的一件事，带点江湖气，比如「冰原屠夫」「一链封街」），写成一条系统提示，并让旁人开始这么叫他。');
+  }
+
   // 任务。
   if (!sh.tasks.length) {
     beats.push('主角手上没有系统任务：这一集里（通常在结尾前）让系统顺着读者正在做的事发布一个新任务，写明目标和具体奖励；任务只是诱惑，不是命令。');
@@ -1006,13 +1070,22 @@ function directorBrief(state, ctx) {
     beats.push('进行中的任务如果被读者这回合的行动完成了，系统当场结算奖励（照面板里写的奖励发，可以超额，不能缩水）。');
   }
 
-  // 灾变时间表。
+  // 灾变时间表：跟着日历走，也跟着章节走——实测写手不肯跳时间（三十多集才过五天），
+  // 所以每进新的一章，下一个节点就「比主角记得的提前降临」，时间表才走得动。
   const day = state.clock && Number.isSafeInteger(state.clock.day) ? state.clock.day : 1;
-  const next = sh.doom.timeline.find((t) => t.day > day);
-  const today = sh.doom.timeline.filter((t) => t.day === day);
+  const tl = sh.doom.timeline;
+  const done = doomDone(sh, day);
+  const chapterIndex = int(c.chapterIndex, 1);
+  const forceDoom = int(c.chapterTurn, 0) === 1 && chapterIndex >= 2 && done < Math.min(tl.length, chapterIndex - 1) && !quiet && !c.timeSkip;
+  const next = tl[done] || null;
+  const today = tl.filter((t, i) => i < done && t.day === day && int(sh.doom.done, 0) <= i);
   let doom = '';
-  if (today.length) doom += '今天是第 ' + day + ' 天，灾变节点「' + today.map((t) => t.event).join('、') + '」就在今天：正文里要让它发生，主角早有准备，别人措手不及。';
-  if (next) doom += (doom ? '\n' : '') + '下一个灾变节点：第 ' + next.day + ' 天「' + next.event + '」（还有 ' + (next.day - day) + ' 天）。别人还不知道；主角知道，可以拿它做文章。';
+  if (forceDoom && next) {
+    doom = '灾变升级：「' + next.event + '」就在这一集降临' + (next.day > day ? '——比主角记得的第 ' + next.day + ' 天提前了（上一世的记忆、或原先的预报，开始不准了）' : '') + '。写它降临的场面：主角早有准备、稳稳接住，别人措手不及；它也给这一集带来新的机会。';
+  } else {
+    if (today.length) doom += '今天是第 ' + day + ' 天，灾变节点「' + today.map((x) => x.event).join('、') + '」就在今天：正文里要让它发生，主角早有准备，别人措手不及。';
+    if (next) doom += (doom ? '\n' : '') + '下一个灾变节点：「' + next.event + '」' + (next.day > day ? '（按主角知道的是第 ' + next.day + ' 天，还有 ' + (next.day - day) + ' 天；也可能提前）' : '（随时会来）') + '。别人还不知道；主角知道，可以拿它做文章。';
+  }
 
   // 结尾钩子：轮换，不重复上一集的。
   const usedHooks = Array.isArray(dir.hooks) ? dir.hooks.join('｜') : '';
@@ -1025,7 +1098,7 @@ function directorBrief(state, ctx) {
 
   // 时间：离下一个灾变节点还远、这一天已经写了好几集，就提醒把时间往前推。
   const dayTurns = int(dir.dayTurns, 0);
-  if (next && next.day - day >= 1 && dayTurns >= 2 && !c.timeSkip) {
+  if (next && next.day - day >= 1 && dayTurns >= 2 && !c.timeSkip && !forceDoom) {
     beats.push('第 ' + day + ' 天已经写了 ' + dayTurns + ' 集：读者这回合的事办完后，用一句话把时间往前推（到当晚、第二天，或直接跳到灾变前夜），别让这一天没完没了。');
   }
 
@@ -1036,7 +1109,7 @@ function directorBrief(state, ctx) {
   const looseList = (Array.isArray(dir.loose) ? dir.loose : []).filter((x) => typeof x === 'string' && x);
   const looseNote = looseList.length ? '上一集没交代清楚的地方（这一集顺手用一两句圆上，不用展开）：' + looseList.join('；') : '';
 
-  return { panel: panelText(sh), enemies: enemiesText(sh), doom, beats, ending, tropes: tropesText(sh), must, lengthNote, looseNote };
+  return { panel: panelText(sh), enemies: enemiesText(sh), doom, beats, ending, tropes: tropesText(sh), must, lengthNote, looseNote, doomForced: !!(forceDoom && next) };
 }
 
 // ---- 提示词：分镜（写正文前的一小步，快速模型） ----
@@ -1085,6 +1158,7 @@ function ledgerRules(state) {
     ' "allies_add":[{"name":"≤8 字","role":"≤14 字"}]（明确跟了主角的人），"allies_remove":["名字"],',
     ' "stock":[{"name":"物资名 ≤10 字","qty":"现在一共有多少，如 200 箱 / 3 吨"}]（大宗物资按大类合并记——粮食、饮水、肉类、燃料、药品、武器、建材这样的大类，一集最多记 4 条，数量写这一类现在的总量，拿不准就写约数如「约 5 吨」；用光了写 0），',
     ' "base":{"name":"据点名","level_up":false,"facilities_add":["新增的设施 ≤10 字"]}（据点或基地车升了级、设施已经建成时才给；还没解锁、还差材料的不算），',
+    ' "unlock_add":{"name":"≤8 字","desc":"≤24 字"}（只有面板上的「下一个要解锁的功能」已经没有了、而正文里系统又解锁了全新的功能时才给），',
     ' "title_add":"系统新授予的称号 ≤8 字，没有就空",',
     ' "choices":[{"tone":"狠","text":"≤24 字"},{"tone":"阴","text":"≤24 字"},{"tone":"稳","text":"≤24 字"}]',
     '}',
@@ -1105,6 +1179,7 @@ function ledgerPanel(state) {
 const SUGGEST_NOTE = '这是「末世 + 系统」的爽剧：三条建议分别是「狠」（正面硬刚、当场立威）、「阴」（扮猪吃虎、设局借刀）、「稳」（囤货、升级、建设、收人），都要让主角占便宜，贴着眼下的局面。';
 
 module.exports = {
+  doomDone,
   isQuietAction,
   PLAN_RULES, planText,
   rankOf, normUnlocks,

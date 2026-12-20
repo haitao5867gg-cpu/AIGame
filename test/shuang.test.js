@@ -157,6 +157,84 @@ test('读者想歇着：导演不往面前塞交锋，爽点换成对比', () =>
   assert.ok(q.beats[0].includes('读者的行动永远先写'));
 });
 
+test('后期：名单快清完时引新对头、名单满了挪走已清算的、路线走完后系统进阶', () => {
+  const sh = fresh();
+  sh.enemies[0].status = 'done';
+  const b = shuang.directorBrief({ shuang: sh, turn: 9, clock: { day: 1 } }, { nextTurn: 10, action: '出门' });
+  assert.ok(b.beats.some((x) => x.includes('清算名单快清完了')));
+  assert.ok(!shuang.directorBrief({ shuang: fresh(), turn: 9, clock: { day: 1 } }, { nextTurn: 10 }).beats.some((x) => x.includes('清算名单快清完了')));
+  // 名单满 10 个，再来新的就挪走一个已清算的
+  for (let i = 0; i < 8; i++) sh.enemies.push({ name: '路人' + i, role: '', grudge: '', tier: 2, status: 'open', hits: 0, note: '', turn: 1 });
+  const a = shuang.applyLedger(sh, { enemy_add: [{ name: '黑龙', role: '帮主', grudge: '放话要吞并你', tier: 3 }] }, { turn: 10 });
+  assert.equal(a.shuang.enemies.length, 10);
+  assert.ok(a.shuang.enemies.some((e) => e.name === '黑龙') && !a.shuang.enemies.some((e) => e.name === '周倩'));
+  // 路线走完之后
+  const hi = fresh(); hi.level = 15; hi.exp = shuang.expNeed(15);
+  hi.unlocks = [{ level: 3, name: '商城', desc: '', turn: 3 }, { level: 12, name: '领域', desc: '', turn: 20 }];
+  const d = shuang.directorBrief({ shuang: hi, turn: 30, clock: { day: 1 } }, { nextTurn: 31 });
+  assert.ok(d.beats.some((x) => x.includes('成长路线已经走完了') && x.includes('Lv.16')));
+  const u = shuang.applyLedger(hi, { level_up: true, unlock_add: { name: '时间静止', desc: '十秒内万物不动' } }, { turn: 31 });
+  assert.equal(u.shuang.unlocks.length, 3);
+  assert.deepEqual(u.gains.unlocks.map((x) => x.name), ['时间静止']);
+  // 路线没走完时不收
+  assert.equal(shuang.applyLedger(fresh(), { unlock_add: { name: '乱加', desc: '' } }, { turn: 2 }).shuang.unlocks.some((x) => x.name === '乱加'), false);
+});
+
+test('后期：每三集指定一种用得最少的爽点；被打脸够次数的人要求彻底了结', () => {
+  const sh = fresh();
+  sh.director.beatCounts = { faceslap: 9, crush: 7, loot: 2, contrast: 1 };
+  sh.director.recent = ['faceslap', 'crush'];
+  const b = shuang.directorBrief({ shuang: sh, turn: 6, clock: { day: 1 } }, { nextTurn: 7, action: '出门' });
+  const line = b.beats.find((x) => x.includes('换个花样'));
+  assert.ok(line && line.includes('「先知」')); // 一次都没用过的里面排最前的
+  assert.ok(!shuang.directorBrief({ shuang: sh, turn: 7, clock: { day: 1 } }, { nextTurn: 8, action: '出门' }).beats.some((x) => x.includes('换个花样')));
+  // 记账累计爽点次数
+  const a = shuang.applyLedger(sh, { beat: 'loot', thrill: 2 }, { turn: 7 });
+  assert.equal(a.shuang.director.beatCounts.loot, 3);
+  // 了结
+  sh.enemies[0].hits = 2; sh.enemies[0].status = 'hit';
+  const c = shuang.directorBrief({ shuang: sh, turn: 7, clock: { day: 1 } }, { nextTurn: 8, action: '出门' });
+  assert.ok(c.beats.some((x) => x.includes('【周倩】已经被主角收拾过 2 次') && x.includes('彻底了结')));
+  const q = shuang.directorBrief({ shuang: sh, turn: 7, clock: { day: 1 } }, { nextTurn: 8, action: '回家睡觉' });
+  assert.ok(!q.beats.some((x) => x.includes('彻底了结')));
+});
+
+test('后期奖励：每八集发一个称号，逢五的等级技能跳品级', () => {
+  const sh = fresh();
+  assert.ok(shuang.directorBrief({ shuang: sh, turn: 12, clock: { day: 1 } }, { nextTurn: 13, action: '出门' }).beats.some((x) => x.includes('授予主角一个称号')));
+  assert.ok(!shuang.directorBrief({ shuang: sh, turn: 13, clock: { day: 1 } }, { nextTurn: 14, action: '出门' }).beats.some((x) => x.includes('授予主角一个称号')));
+  const s4 = fresh(); s4.level = 4; s4.exp = shuang.expNeed(4);
+  assert.ok(shuang.directorBrief({ shuang: s4, turn: 9, clock: { day: 1 } }, { nextTurn: 10, action: '出门' }).beats.some((x) => x.includes('Lv.5 是个大台阶')));
+});
+
+test('灾变时间表跟着章节走：新的一章让下一个节点提前降临，记为已发生', () => {
+  const sh = fresh(); // 节点：第 7 天、第 9 天
+  const st = { shuang: sh, turn: 8, clock: { day: 2 } };
+  const b = shuang.directorBrief(st, { nextTurn: 9, chapterTurn: 1, chapterIndex: 2, action: '出门' });
+  assert.equal(b.doomForced, true);
+  assert.ok(b.doom.includes('「寒潮降临」就在这一集降临') && b.doom.includes('提前了'));
+  assert.equal(shuang.directorBrief(st, { nextTurn: 9, chapterTurn: 3, chapterIndex: 2, action: '出门' }).doomForced, false);
+  assert.equal(shuang.directorBrief(st, { nextTurn: 9, chapterTurn: 1, chapterIndex: 2, action: '回家睡觉' }).doomForced, false);
+  const a = shuang.applyLedger(sh, {}, { turn: 9, day: 2, doomForced: true });
+  assert.equal(a.shuang.doom.done, 1);
+  const pub = shuang.publicShuang({ shuang: a.shuang, clock: { day: 2 } });
+  assert.deepEqual(pub.doom.timeline.map((x) => x.past), [true, false]);
+  // 第 3 章开头再推一个；都发生完就不再推
+  const b3 = shuang.directorBrief({ shuang: a.shuang, turn: 16, clock: { day: 3 } }, { nextTurn: 17, chapterTurn: 1, chapterIndex: 3, action: '出门' });
+  assert.ok(b3.doomForced && b3.doom.includes('「断电」'));
+  const a3 = shuang.applyLedger(a.shuang, {}, { turn: 17, day: 3, doomForced: true });
+  assert.equal(a3.shuang.doom.done, 2);
+  assert.equal(shuang.directorBrief({ shuang: a3.shuang, turn: 24, clock: { day: 3 } }, { nextTurn: 25, chapterTurn: 1, chapterIndex: 4, action: '出门' }).doomForced, false);
+  // 到了日子的照常算
+  assert.equal(shuang.doomDone(sh, 8), 1);
+});
+
+test('换章时跳到下一个灾变节点（已改为上面的做法）', () => {
+  const sh = fresh();
+  const b = shuang.directorBrief({ shuang: sh, turn: 7, clock: { day: 2 } }, { nextTurn: 8, chapterTurn: 1, action: '出门' });
+  assert.ok(!b.beats.some((x) => x.includes('把时间跳到')));
+});
+
 test('上一集的尾巴：记账挑出来，下一集提醒圆上，只留一集', () => {
   const sh = fresh();
   const a = shuang.applyLedger(sh, { loose_ends: ['货拿走了，钱还没说怎么结', '', '三辆货车是谁的没交代', '多的不要'] }, { turn: 1 });
