@@ -1544,7 +1544,10 @@ function createGame(cfg, dataDir) {
       items_info: ledger.items_info,
       npc_attitude: ledger.npc_attitude,
       persona_tags: ledger.persona_tags,
-      suggestions: ledger.suggestions,
+      // 爽剧模式不单独要「灵感建议」：三个选项就是建议（省记账的字数）。
+      suggestions: isShuang
+        ? ((ledger.sys && Array.isArray(ledger.sys.choices)) ? ledger.sys.choices.map((c) => (c && typeof c.text === 'string') ? c.text : '').filter(Boolean).slice(0, 3) : [])
+        : ledger.suggestions,
       new_facts: ledger.new_facts,
       marks_add: ledger.marks_add,
       marks_remove: ledger.marks_remove,
