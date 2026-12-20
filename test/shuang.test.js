@@ -152,7 +152,7 @@ test('读者想歇着：导演不往面前塞交锋，爽点换成对比', () =>
   assert.ok(loud.must && loud.beats.some((x) => x.includes('清算名单已经 6 集')) && loud.beats.some((x) => x.includes('还没还回去的账')));
   const q = shuang.directorBrief({ shuang: sh, turn: 8, clock: { day: 1 } }, { nextTurn: 9, action: '今天什么都不干，吃火锅看外面的人挨冻' });
   assert.equal(q.must, '');
-  assert.ok(q.beats.some((x) => x.includes('想歇着') && x.includes('对比')));
+  assert.ok(q.beats.some((x) => x.includes('想歇着') && x.includes('不出门的打脸')));
   assert.ok(!q.beats.some((x) => x.includes('清算名单已经') || x.includes('还没还回去的账') || x.includes('没有大爽点')));
   assert.ok(q.beats[0].includes('读者的行动永远先写'));
 });
