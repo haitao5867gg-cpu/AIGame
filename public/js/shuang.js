@@ -396,6 +396,42 @@ var Shuang = (function () {
     });
   }
 
+  // ---- 大事横幅：升级、清算、大爽点时在屏幕中间闪一下 ----
+  function celebrate(gains) {
+    if (!gains || typeof document === 'undefined' || !document.body) return;
+    var lines = [];
+    if (gains.levelUp) lines.push({ k: 'LEVEL UP', v: 'Lv.' + gains.levelUp.from + ' → Lv.' + gains.levelUp.to, cls: 'gold' });
+    (gains.enemies || []).forEach(function (e) { if (e.done) lines.push({ k: '清算', v: e.name, cls: 'kill' }); });
+    if (!lines.length && gains.thrill >= 3 && gains.beatName) lines.push({ k: '名场面', v: gains.beatName, cls: 'gold' });
+    if (!lines.length) return;
+    var old = document.querySelector('.sys-banner');
+    if (old && old.parentNode) old.parentNode.removeChild(old);
+    var box = el('div', 'sys-banner');
+    box.setAttribute('aria-hidden', 'true');
+    lines.slice(0, 2).forEach(function (l) {
+      var row = el('div', 'sys-banner-row ' + l.cls);
+      row.appendChild(el('span', 'sys-banner-k', l.k));
+      row.appendChild(el('span', 'sys-banner-v', l.v));
+      box.appendChild(row);
+    });
+    document.body.appendChild(box);
+    setTimeout(function () { if (box.parentNode) box.parentNode.removeChild(box); }, reduceMotion ? 1600 : 2400);
+  }
+
+  // 界面上的「回合」在爽剧模式里叫「集」。
+  function relabel(state) {
+    var is = on(state);
+    var prev = $('foot-prev');
+    var next = $('foot-next');
+    if (prev) prev.textContent = is ? '◀\uFE0E 上一集' : '◀\uFE0E 上一回合';
+    if (next) next.textContent = is ? '下一集 ▶\uFE0E' : '下一回合 ▶\uFE0E';
+    var input = $('action-input');
+    if (input) {
+      if (is) { if (!input.getAttribute('data-ph')) input.setAttribute('data-ph', input.getAttribute('placeholder') || ''); input.setAttribute('placeholder', '点上面的选项，或者自己写：你要做什么？'); }
+      else if (input.getAttribute('data-ph')) { input.setAttribute('placeholder', input.getAttribute('data-ph')); input.removeAttribute('data-ph'); }
+    }
+  }
+
   function setChoicesBusy(b) {
     var box = $('sys-choices');
     if (!box) return;
@@ -407,6 +443,6 @@ var Shuang = (function () {
     OPENERS: OPENERS,
     on: on, renderHud: renderHud, renderPane: renderPane, decorate: decorate,
     settleCard: settleCard, renderChoices: renderChoices, setChoicesBusy: setChoicesBusy,
-    openPanel: openPanel, fmt: fmt,
+    openPanel: openPanel, fmt: fmt, celebrate: celebrate, relabel: relabel,
   };
 })();

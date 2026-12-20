@@ -628,7 +628,8 @@ function createGame(cfg, dataDir) {
         { seed, name: givenName, appearance: givenAppearance, identity, shuang: isShuang }, usages,
         // 建世界也用低强度思考：深度思考加上出身、大纲要等好几分钟。
         // 爽剧模式的开局多了系统、清算名单和灾变时间表，网关默认的 4096 输出上限不够，放宽到 8000。
-        { extraBody: Object.assign(writingMode.writingCall(cfg, 'fine').extraBody, isShuang ? { max_tokens: 8000 } : {}) },
+        // 而且不思考直接写（实测约 35 秒，思考要 60~90 秒，质量没差）。
+        { extraBody: isShuang ? Object.assign(writingMode.writingCall(cfg, 'fast').extraBody, { max_tokens: 8000 }) : writingMode.writingCall(cfg, 'fine').extraBody },
         hk.onProgress,
       );
       const hero = wp.parsed.hero && typeof wp.parsed.hero === 'object' ? wp.parsed.hero : {};
@@ -1565,7 +1566,7 @@ function createGame(cfg, dataDir) {
     if (isShuang && !resolved.result.death) {
       const dayBefore = state.clock && state.clock.day;
       const dayAfter = clockEnd ? clockEnd.clock.day : (finalState.clock && finalState.clock.day);
-      const sr2 = shuangMod.applyLedger(state.shuang, ledger.sys, { turn: nextTurn, timeSkip: !!timeSkip, dayChanged: dayAfter !== dayBefore });
+      const sr2 = shuangMod.applyLedger(state.shuang, ledger.sys, { turn: nextTurn, timeSkip: !!timeSkip, dayChanged: dayAfter !== dayBefore, chars: prose.length });
       finalState.shuang = sr2.shuang;
       shuangGains = sr2.gains;
     }

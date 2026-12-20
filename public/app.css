@@ -1678,3 +1678,20 @@ p.narration.sys-msg.sys-ding{border-left-color:var(--sys-gold);color:#fff3cf!imp
   p.narration.sys-msg{font-size:14px}
 }
 @media(prefers-reduced-motion:reduce){.settle-stamp,.sys-hud-up,.sys-hud.sys-flash{animation:none}}
+
+/* 爽剧模式：首屏入口、大事横幅 */
+.hero-shuang{display:block;margin:14px auto 0;padding:9px 16px;font-family:var(--sans);font-size:14px;color:#dff8ff;white-space:normal;
+  background:rgba(6,20,30,.72);border:1px solid var(--sys-line);border-radius:999px;box-shadow:0 0 18px rgba(95,227,255,.16)}
+.hero-shuang b{display:inline-block;font-size:11px;color:#1a1405;background:var(--sys-gold);border-radius:5px;padding:0 6px;margin-right:4px}
+.hero-shuang:hover,.hero-shuang:focus-visible{border-color:var(--sys);color:#fff}
+.sys-banner{position:fixed;left:0;right:0;top:34%;z-index:80;pointer-events:none;display:flex;flex-direction:column;align-items:center;gap:8px;
+  padding:18px 12px;background:linear-gradient(90deg,transparent,rgba(4,14,22,.92) 18%,rgba(4,14,22,.92) 82%,transparent);
+  animation:bannerIn 2.4s ease both}
+.sys-banner-row{display:flex;align-items:baseline;gap:14px;font-family:var(--sans)}
+.sys-banner-k{font-size:13px;letter-spacing:.32em;color:var(--sys)}
+.sys-banner-v{font-size:30px;font-weight:800;letter-spacing:.04em;color:#fff}
+.sys-banner-row.gold .sys-banner-v{color:var(--sys-gold);text-shadow:0 0 22px rgba(255,211,106,.55)}
+.sys-banner-row.kill .sys-banner-k{color:#ff8a7a}
+.sys-banner-row.kill .sys-banner-v{color:#ffb0a5;text-decoration:line-through;text-decoration-color:#ff5a4a;text-decoration-thickness:3px}
+@keyframes bannerIn{0%{opacity:0;transform:scaleY(.4)}10%{opacity:1;transform:none}80%{opacity:1}100%{opacity:0}}
+@media(prefers-reduced-motion:reduce){.sys-banner{animation:none}}

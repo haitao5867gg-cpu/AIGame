@@ -84,6 +84,7 @@
     $('image-viewer').addEventListener('click', closeImageViewer);
     $('identity-dice').addEventListener('click', onIdentityDice);
     $('btn-create').addEventListener('click', createWorld);
+    if ($('hero-shuang')) $('hero-shuang').addEventListener('click', goShuangSection);
     if ($('btn-shuang-create')) $('btn-shuang-create').addEventListener('click', createWorld);
     if ($('btn-shuang-back')) $('btn-shuang-back').addEventListener('click', function () { location.hash = '#/'; });
     if ($('adult-mode')) $('adult-mode').addEventListener('change', onAdultModeToggle);

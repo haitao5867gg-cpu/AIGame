@@ -201,7 +201,7 @@
     var card = el('div', 'item-card-modal-card turn-list-card');
     card.setAttribute('role', 'dialog');
     card.setAttribute('aria-label', '回合列表');
-    card.appendChild(el('h2', 'turn-list-title', '回合列表'));
+    card.appendChild(el('h2', 'turn-list-title', (typeof Shuang !== 'undefined' && Shuang.on(currentState)) ? '选集' : '回合列表'));
     var list = el('div', 'turn-list');
     var cur = null;
     for (var k = pages.length - 1; k >= 0; k--) {
@@ -460,6 +460,7 @@
     var isShuang = typeof Shuang !== 'undefined' && Shuang.on(s);
     $('g-turn').textContent = '第 ' + s.turn + (isShuang ? ' 集' : ' 回合');
     if ($('view-game')) $('view-game').classList.toggle('shuang-world', isShuang);
+    if (typeof Shuang !== 'undefined') Shuang.relabel(s);
     // 手机：顶栏让给回合切换和常用按钮，世界名挪到顶栏下面这一行（不常驻）。
     $('g-subtitle').textContent = ((s.bible && s.bible.title) || '无限世界') + ' · 第 ' + s.life + ' 世';
     var loc = s.location || (s.bible && s.bible.start && s.bible.start.place) || '—';
@@ -1808,7 +1809,7 @@
     clearInterval(pendingTimer);
     pendingTimer = null;
     if (b) {
-      setPendingLabel('世界在回应…'); // 每回合开始重置提示文字
+      setPendingLabel((typeof Shuang !== 'undefined' && Shuang.on(currentState)) ? '下一集马上开播…' : '世界在回应…'); // 每回合开始重置提示文字
       pendingStart = Date.now();
       updatePendingSecs(); // 立刻显示 0 秒
       pendingTimer = setInterval(updatePendingSecs, 1000);
@@ -1944,6 +1945,7 @@
       if (res.shuang) {
         var liveCard = Shuang.settleCard(res.shuang, { animate: true });
         if (liveCard) pageTarget().appendChild(liveCard);
+        Shuang.celebrate(res.shuang);
       }
       Shuang.renderHud(res.state, { animate: true });
       Shuang.renderChoices(res.state);

@@ -248,6 +248,7 @@ test('建世界：mode=shuang 用预设开局，带系统面板，不等大纲�
   assert.ok(worldCall.o.messages[0].content.includes('爽剧'));
   assert.ok(worldCall.o.messages[1].content.includes('全球极寒末世'));
   assert.equal(worldCall.o.extraBody.max_tokens, 8000);
+  assert.deepEqual(worldCall.o.extraBody.thinking, { type: 'disabled' });
   // 大纲在后台规划：等它写回
   await new Promise((r) => setTimeout(r, 80));
   await store.withWorldLock(w.id, async () => {});

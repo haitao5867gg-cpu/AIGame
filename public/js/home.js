@@ -206,6 +206,11 @@
     });
   }
 
+  function goShuangSection() {
+    var sec = $('home-shuang');
+    if (sec && sec.scrollIntoView) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
   function renderDoors() {
     var row = $('door-row');
     row.textContent = '';
