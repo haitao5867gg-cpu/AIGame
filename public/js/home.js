@@ -60,7 +60,7 @@
       var title = w.title || '未命名世界';
       if (title.length > 14) title = title.slice(0, 14) + '…';
       resume.href = '#/w/' + encodeURIComponent(w.id);
-      resume.textContent = '继续「' + title + '」 · 第 ' + w.turn + ' 回合';
+      resume.textContent = '继续「' + title + '」 · 第 ' + w.turn + (w.shuang ? ' 集' : ' 回合');
       resume.hidden = false;
     } else {
       resume.hidden = true;
@@ -317,7 +317,9 @@
       if (w.excerpt) body.appendChild(el('p', 'wc-excerpt', '…' + w.excerpt));
 
       var foot = el('div', 'wc-foot');
-      var stats = '第 ' + w.life + ' 世 · 第 ' + w.turn + ' 回合';
+      var stats = w.shuang
+        ? '第 ' + w.turn + ' 集 · Lv.' + (w.shuangLevel || 1) + ' · 战力 ' + String(w.shuangPower || 0).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+        : '第 ' + w.life + ' 世 · 第 ' + w.turn + ' 回合';
       if (w.updatedAt) stats += ' · ' + relTime(w.updatedAt);
       foot.appendChild(el('span', 'wc-stats', stats));
       var actions = el('span', 'wc-actions');
