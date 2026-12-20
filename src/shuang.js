@@ -167,6 +167,13 @@ function int(v, fallback) {
   return Number.isFinite(n) ? Math.round(n) : (fallback === undefined ? 0 : fallback);
 }
 
+// 记账给的数：只认真正的数字或数字字符串；null、空串、别的类型一律当「没给」（返回 NaN）。
+function num(v) {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : NaN;
+  if (typeof v === 'string' && /^\s*-?\d+(\.\d+)?\s*$/.test(v)) return Number(v);
+  return NaN;
+}
+
 function clamp(n, lo, hi) {
   return Math.max(lo, Math.min(hi, n));
 }
@@ -290,6 +297,8 @@ function powerOf(sh) {
   for (const s of Array.isArray(sh.skills) ? sh.skills : []) p += 2 * (GRADE_POWER[normGrade(s && s.grade)] || 0);
   p += 60 * Math.max(0, int(sh.base && sh.base.level, 1) - 1);
   p += 40 * (Array.isArray(sh.allies) ? sh.allies.length : 0);
+  p += 15 * (Array.isArray(sh.stock) ? sh.stock.length : 0); // 囤的物资种类也算底气
+  p += 30 * (Array.isArray(sh.titles) ? sh.titles.length : 0);
   return Math.max(0, p);
 }
 
@@ -320,14 +329,14 @@ function applyLedger(prev, raw, ctx) {
   const attrsRaw = isObj(r.attrs) ? r.attrs : {};
   for (const a of ATTRS) {
     const cur = int(sh.attrs[a], ATTR_START);
-    const abs = Number(panelAttrs[a]);
+    const abs = num(panelAttrs[a]);
     const want = Number.isFinite(abs) && Math.round(abs) > cur ? Math.round(abs) - cur : int(attrsRaw[a], 0);
     const d = clamp(want, 0, cap - used);
     if (d > 0) { sh.attrs[a] = cur + d; gains.attrs[a] = d; used += d; }
   }
 
   // 点数（系统货币）：可花可赚，不会变负。
-  const absPts = Number(panel.points);
+  const absPts = num(panel.points);
   const wantPts = Number.isFinite(absPts) && absPts >= 0 ? Math.round(absPts) - sh.points : int(r.points, 0);
   const dp = clamp(wantPts, -sh.points, 1000000);
   sh.points = clamp(sh.points + dp, 0, 99999999);
@@ -469,18 +478,21 @@ function applyLedger(prev, raw, ctx) {
 
   // 等级与经验：正文里系统宣布了升级才升（记账给出新等级，或 level_up）；一集最多升 2 级，时光推进最多 5 级。
   const maxUp = c.timeSkip ? 5 : 2;
-  const absLv = Number(panel.level);
+  const absLv = num(panel.level);
   let ups = Number.isFinite(absLv) && Math.round(absLv) > sh.level ? Math.round(absLv) - sh.level
     : (r.level_up === true ? 1 : clamp(int(r.level_up, 0), 0, maxUp));
   ups = clamp(ups, 0, Math.min(maxUp, LEVEL_MAX - sh.level));
   sh.exp = int(sh.exp, 0);
+  const expBefore = sh.exp;
   if (ups > 0) {
     sh.level += ups;
     sh.exp = 0;
     gains.levelUp = { from: sh.level - ups, to: sh.level };
   }
   const gainedSomething = used > 0 || gains.skills.length > 0 || gains.stock.length > 0 || gains.allies.length > 0;
-  const absExp = Number(panel.exp);
+  // 升级了而记账把升级前的经验原样抄了回来（正文没写新一级的经验）：按 0 算，不把旧经验带进新的一级。
+  const rawExp = num(panel.exp);
+  const absExp = ups > 0 && Math.round(rawExp) === expBefore ? 0 : rawExp;
   if (Number.isFinite(absExp) && absExp >= 0 && (ups > 0 || Math.round(absExp) > sh.exp)) {
     // 正文写了经验：照正文（不超过这一级的上限；满了由导演安排下一集升级）。
     const before0 = sh.exp;
@@ -509,7 +521,7 @@ function applyLedger(prev, raw, ctx) {
     if (text && !choices.some((x) => x.text === text)) choices.push({ tone, text });
     if (choices.length >= 3) break;
   }
-  if (choices.length) sh.choices = choices;
+  sh.choices = choices; // 记账失败或没给选项时清空，不让上一集的旧选项留在界面上
 
   // 导演账本。
   const recent = (Array.isArray(dir.recent) ? dir.recent : []).concat(beat ? [beat] : []).slice(-4);

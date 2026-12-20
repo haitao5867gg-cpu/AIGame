@@ -189,6 +189,20 @@ var Shuang = (function () {
     if (typeof toast === 'function') toast('这一集太早，已经翻不到了');
   }
 
+  // 清算名单里的头像：用这个人的 NPC 头像（没画好就用首字）；清算掉的打一个红叉（样式里做）。
+  function fillAvatar(box, name) {
+    box.textContent = '';
+    var info = (typeof imageState !== 'undefined' && imageState && imageState.npcs) ? imageState.npcs[name] : null;
+    if (typeof makeImageVisual === 'function') box.appendChild(makeImageVisual(name, info, 'sys-avatar-img', true));
+    else box.appendChild(el('span', 'sys-avatar-img img-fallback', String(name || '?').charAt(0)));
+  }
+  // 头像画好了（图片轮询）只换头像，不重画面板。
+  function refreshAvatars() {
+    if (typeof document === 'undefined' || !document.querySelectorAll) return;
+    var nodes = document.querySelectorAll('.sys-enemy-avatar');
+    for (var i = 0; i < nodes.length; i++) fillAvatar(nodes[i], nodes[i].getAttribute('data-enemy'));
+  }
+
   function renderPane(state) {
     var pane = el('div', 'sys-pane');
     if (!on(state)) return pane;
@@ -260,6 +274,10 @@ var Shuang = (function () {
       sh.enemies.forEach(function (e) {
         var row = el('div', 'sys-enemy status-' + e.status);
         var top = el('div', 'sys-enemy-top');
+        var av = el('span', 'sys-enemy-avatar');
+        av.setAttribute('data-enemy', e.name);
+        fillAvatar(av, e.name);
+        top.appendChild(av);
         top.appendChild(el('span', 'sys-enemy-name', e.name));
         if (e.role) top.appendChild(el('span', 'sys-enemy-role', e.role));
         var st = STATUS_TEXT[e.status] || '未清算';
@@ -503,6 +521,7 @@ var Shuang = (function () {
     OPENERS: OPENERS,
     on: on, renderHud: renderHud, renderPane: renderPane, decorate: decorate,
     settleCard: settleCard, renderChoices: renderChoices, setChoicesBusy: setChoicesBusy,
+    refreshAvatars: refreshAvatars,
     openPanel: openPanel, fmt: fmt, celebrate: celebrate, relabel: relabel, primeSound: primeSound,
   };
 })();

@@ -1695,3 +1695,10 @@ p.narration.sys-msg.sys-ding{border-left-color:var(--sys-gold);color:#fff3cf!imp
 .sys-banner-row.kill .sys-banner-v{color:#ffb0a5;text-decoration:line-through;text-decoration-color:#ff5a4a;text-decoration-thickness:3px}
 @keyframes bannerIn{0%{opacity:0;transform:scaleY(.4)}10%{opacity:1;transform:none}80%{opacity:1}100%{opacity:0}}
 @media(prefers-reduced-motion:reduce){.sys-banner{animation:none}}
+
+/* 爽剧模式：清算名单头像 */
+.sys-enemy-avatar{position:relative;flex:none;width:34px;height:34px;border-radius:50%;overflow:hidden;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06)}
+.sys-avatar-img{display:flex;align-items:center;justify-content:center;width:100%;height:100%;object-fit:cover;font-family:var(--serif);font-size:16px;color:#e6f7ff}
+.sys-enemy.status-hit .sys-enemy-avatar{border-color:#ff8a7a}
+.sys-enemy.status-done .sys-enemy-avatar{border-color:var(--sys-gold);filter:grayscale(1) brightness(.7)}
+.sys-enemy.status-done .sys-enemy-avatar::after{content:'✕';position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#ff5a4a;font-size:24px;font-weight:900;font-family:var(--sans)}

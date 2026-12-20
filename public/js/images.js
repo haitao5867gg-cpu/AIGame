@@ -289,6 +289,7 @@
     renderScenes();
     // 图片就绪（含轮询）只刷新已打开档案卡的头像，不重建卡片 / 列表 / 历史。
     if (typeof refreshNpcCardPortrait === 'function') refreshNpcCardPortrait();
+    if (typeof Shuang !== 'undefined') Shuang.refreshAvatars(); // 爽剧模式：清算名单里的头像
   }
 
   function openImageViewer(url) {

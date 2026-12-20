@@ -36,6 +36,7 @@
 - `npc-extraction.js` — 人物回合漏交公共资料增量时，用一次有界短调用从已接纳正文补档；专用摘录提示词也在本模块。逐字段沿用引擎验证，不改剧情；失败保留完整原文，不重试。用量正常计费与计入配额，读取人物卡不调用模型。
 - `prefs.js` — 每玩家偏好（`prefs.json`）：成人开关、朗读参数、世界氛围的开关/音量/模式；主人总开关。
 - `prompts.js` — 全部提示词组装：回合、建世界、序章、物品介绍、章节 / 顶点 / 墓志 / 重生开场，及 v1/v2 规则常量；`TURN_OUTPUT_FORMAT` 含可选 `npc_updates` 协议，`buildTurnMessages` 注入有界 `npcPromptContext`。
+- `shuang.js` — 爽剧模式（末世 + 系统，`state.shuang`）的纯函数：开局预设、系统面板数据、爽点导演（每集的节拍和钩子）、记账入账、公开视图、建世界 / 写正文 / 记账的提示词片段。详见 `docs/SHUANG_MODE.md`。
 - `store.js` — 持久化：原子写 `state.json`、追加 `events.jsonl` / `usage.jsonl`、撤回快照、世界列表与回收站；`worldRevision(dataDir, worldId)` 提供只读的 `state/events` 版本指纹（`mtimeMs:size:ino`，供回填缓存失效判定）。
 - `tts.js` — 朗读：Azure SSML 组装、音色 / 情绪、音频缓存与配额。
 - `tunnel.js` — 自动启动 Cloudflare 临时隧道（有访问密码且非 mock 时才启动）。
@@ -63,6 +64,7 @@
 - `game.js` — 主游戏界面：回合输入、叙事渲染、状态、导出世界、朗读提示接线（最大前端模块）。
 - `home.js` — 视图路由与首页 / 新建 / 游戏视图切换；首页首屏、题材之门、世界封面卡。
 - `build-modal.js` — 建世界等待弹窗 `BuildModal`（遮罩、进度条、步骤、预计剩余、卡住 / 失败提示）和纯函数 `buildProgressMath` / `formatEta`；`home.js` 的 `createWorld` 开弹窗并每秒轮询进度。
+- `shuang.js` — 爽剧模式的界面：系统状态条、角色面板里的「系统」页、本集结算卡、狠 / 阴 / 稳三个选项、正文里系统提示的样式、升级 / 清算横幅和提示音、首页开局卡数据。
 - `sky.js` — 首页与登录页共用的星空画布（独立脚本，`window.Sky.start/stop`）。
 - `images.js` — 物品卡片 / NPC 头像 / 主角 / 场景图的请求、轮询与占位。
 - `items.js` — 随身物品介绍卡片（缺介绍时请求 `/items` 补齐）。

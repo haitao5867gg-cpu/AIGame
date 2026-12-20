@@ -604,7 +604,7 @@ function createGame(cfg, dataDir) {
     // 爽剧模式（mode:'shuang'）：开局用预设（opener）或玩家自己写的一句话；预设 + 一句话时，一句话作为补充。
     const isShuang = data.mode === 'shuang';
     const opener = isShuang ? shuangMod.openerById(data.opener) : null;
-    const rawSeed = typeof data.seed === 'string' ? data.seed.trim().slice(0, 300) : '';
+    const rawSeed = typeof data.seed === 'string' ? (isShuang ? data.seed.trim().slice(0, 300) : data.seed.trim()) : '';
     const seed = opener ? opener.seed : (isShuang && rawSeed ? '末世 + 系统：' + rawSeed : rawSeed);
     if (!seed) throw httpError(400, '请用一句话描述世界观（seed 不能为空）');
     // 2026-11-12 起建世界不再手动分点：名字、形象可空（AI 起名），另收一句「你是谁」，AI 据此给 3 个出身。
@@ -1688,14 +1688,16 @@ function createGame(cfg, dataDir) {
         { index: idx + 1 }, usages, { extraBody: wc.extraBody });
       nextCard = outlineMod.normalizeChapterCard(np.parsed, idx + 1);
     } catch (_) { nextCard = null; }
-    return { idx, closedTurn: state.turn, entry, nextCard };
+    // lastTs：这一章最后一条正文记录的时间戳，写回前用它确认玩家没有撤回重写过这一集。
+    const last = records.length ? records[records.length - 1] : null;
+    return { idx, closedTurn: state.turn, entry, nextCard, lastTs: last ? last.ts : null };
   }
 
-  // 把收章结果写进 state（调用方持有世界锁并负责保存）。state 可以比规划时多走了几回合：
-  // 多出来的回合算进新的一章。
+  // 把收章结果写进 state（调用方持有世界锁并负责保存）。state 可以比规划时多走了几回合（爽剧模式后台收章）：
+  // 这几回合的事件记录已经标了旧章，所以新的一章从它们之后开始，章节回顾的范围也跟着延到这里。
   function applyChapterClose(state, plan) {
     const idx = plan.idx;
-    const entry = plan.entry;
+    const entry = Object.assign({}, plan.entry, { toTurn: Math.max(plan.closedTurn, Number(state.turn) || 0) });
     state.chapters = (Array.isArray(state.chapters) ? state.chapters : []).filter((c) => c && c.index !== idx).concat([entry]);
     const outline = state.outline && typeof state.outline === 'object' ? state.outline : { chapters: [] };
     const chapters = Array.isArray(outline.chapters) ? outline.chapters.slice() : [];
@@ -1708,7 +1710,7 @@ function createGame(cfg, dataDir) {
     if (pos >= 0) chapters[pos] = nextCard; else chapters.push(nextCard);
     outline.chapters = chapters;
     state.outline = outline;
-    state.chapter = { index: idx + 1, startTurn: plan.closedTurn + 1, turns: Math.max(0, (Number(state.turn) || 0) - plan.closedTurn) };
+    state.chapter = { index: idx + 1, startTurn: entry.toTurn + 1, turns: 0 };
   }
 
   // 爽剧模式的收章不占世界锁（模型调用要二十多秒，不能让玩家的下一集等着）：
@@ -1726,6 +1728,11 @@ function createGame(cfg, dataDir) {
         const cur = loadState(worldId);
         if (!cur || !cur.chapter || cur.awaitingRebirth) return;
         if (cur.chapter.index !== plan.idx || Number(cur.life) !== Number(snap.life) || (Number(cur.turn) || 0) < plan.closedTurn) return;
+        // 规划期间玩家撤回并重写了收章的那一集：这份摘要和章卡是照被丢掉的正文写的，作废（满 7 集会再收一次）。
+        const evNow = visibleEventRecords(store.readEvents(dataDir, worldId))
+          .filter((e) => e && Number(e.life) === Number(snap.life) && e.turn === plan.closedTurn && typeof e.narration === 'string' && e.narration);
+        const lastNow = evNow.length ? evNow[evNow.length - 1] : null;
+        if (!lastNow || lastNow.ts !== plan.lastTs) return;
         applyChapterClose(cur, plan);
         store.saveWorld(dataDir, cur);
       });

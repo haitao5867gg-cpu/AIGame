@@ -232,6 +232,23 @@ test('JSON 解析：字符串里的裸换行和多余逗号能修好', () => {
   assert.equal(prompts.parseJson('{"a":'), null);
 });
 
+test('记账入账的边角：null 不当 0、升级不带旧经验、没给选项就清空', () => {
+  const sh = fresh();
+  sh.points = 300;
+  sh.exp = 100;
+  sh.choices = [{ tone: '狠', text: '旧选项' }];
+  const r = shuang.applyLedger(sh, { panel: { level: 2, exp: 100, points: null, attrs: { 力量: '', 敏捷: '14' } } }, { turn: 2 });
+  assert.equal(r.shuang.points, 300);
+  assert.equal(r.shuang.level, 2);
+  assert.equal(r.shuang.exp, 0);
+  assert.equal(r.shuang.attrs['力量'], 10);
+  assert.equal(r.shuang.attrs['敏捷'], 14);
+  assert.deepEqual(r.shuang.choices, []);
+  // 升级后正文写了新一级的经验：照正文
+  const r2 = shuang.applyLedger(sh, { panel: { level: 2, exp: 30 } }, { turn: 2 });
+  assert.equal(r2.shuang.exp, 30);
+});
+
 // ---- 整条链路（模拟模型） ----
 test('建世界：mode=shuang 用预设开局，带系统面板，不等大纲、不给出身、不设专属状态', async (t) => {
   const { g, dataDir, calls } = makeGame(t);
@@ -292,7 +309,9 @@ test('回合：快写、系统入账、结算进结果和日志、可撤回；�
   const u = await g.undoTurn(w.id);
   assert.equal(u.turn, 1);
   assert.equal(u.shuang.power, before);
-  // 普通世界
+  // 普通世界（世界观不截断）
+  const longSeed = '雾里的旧港' + '很长'.repeat(200);
+  assert.equal((await g.buildWorld({ seed: longSeed })).seed, longSeed);
   const n = await g.buildWorld({ seed: '雾里的旧港', name: '旅人' });
   assert.equal('shuang' in n, false);
   const rn = await g.takeTurn(n.id, { action: '看看' }, () => {}, {});
@@ -309,6 +328,7 @@ test('收章不占世界锁：写满 7 集后换章，章摘要进公开状态',
   assert.equal(st.chapter.index, 2);
   assert.equal(st.chapters.length, 1);
   assert.equal(st.chapters[0].toTurn, 7);
+  assert.equal(st.chapter.startTurn, 8);
   assert.equal(st.turn, 7);
   assert.ok(st.shuang.level >= 2);
 });
