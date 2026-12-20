@@ -704,10 +704,14 @@ function doomDone(sh, day) {
 
 // 插图省着画：爽剧模式几乎每集记账都说「值得画」，一天四五十集就把免费出图额度用完了。
 // 只在大场面（升级、了结仇人、3 星爽点）和单数集画，别的集不画。
-function sceneForTurn(scene, sys, turn) {
+// opts = { level: 这一集之前的等级, timeSkip }：时光推进的集引擎会强制出图，这里也算大场面。
+function sceneForTurn(scene, sys, turn, opts) {
   if (!isObj(scene) || scene.draw !== true) return scene;
   const r = isObj(sys) ? sys : {};
-  const lvUp = r.level_up === true;
+  const o = opts || {};
+  if (o.timeSkip) return scene;
+  const newLv = isObj(r.panel) ? num(r.panel.level) : NaN;
+  const lvUp = r.level_up === true || int(r.level_up, 0) > 0 || (Number.isFinite(newLv) && Number.isFinite(Number(o.level)) && newLv > Number(o.level));
   const big = int(r.thrill, 0) >= 3 || lvUp
     || (Array.isArray(r.enemy_hits) && r.enemy_hits.some((h) => isObj(h) && /跪服|清算/.test(String(h.how || ''))));
   if (big || int(turn, 0) % 2 === 1) return scene;
@@ -1059,7 +1063,7 @@ function directorBrief(state, ctx) {
   }
   let enemyHook = '';
   if (overdue && !quiet && int(overdue.hits, 0) >= 4) {
-    enemyHook = '【' + overdue.name + '】这笔账拖太久了：这一集的钩子就让他本人出场（找上门、被堵住、被人押来），下一集了结。';
+    enemyHook = '【' + overdue.name + '】这笔账拖太久了：这一集他要是没出场，钩子就让他本人出场（找上门、被堵住、被人押来），留到下一集了结；这一集已经了结了他，就不用再提。';
   }
   if (openEnemies.length <= 1 && turn > 6 && !quiet) {
     beats.push('清算名单快清完了：这一集里（或在结尾的钩子里）引出一个比之前所有对头都强的新对头——有名字、有势力，并且已经对主角做了一件让人来气的事（抢了他的人或货、放话要吞并他、害了他护着的人）。写清楚他是谁、凭什么嚣张。');

@@ -243,6 +243,9 @@ test('插图省着画：大场面和单数集才画', () => {
   assert.equal(shuang.sceneForTurn(sc, { enemy_hits: [{ name: 'a', how: '清算' }] }, 4).draw, true);
   assert.equal(shuang.sceneForTurn({ draw: false }, { thrill: 3 }, 3).draw, false);
   assert.equal(sc.draw, true); // 不改入参
+  assert.equal(shuang.sceneForTurn(sc, { panel: { level: 3 } }, 4, { level: 2 }).draw, true); // 面板报的升级也算
+  assert.equal(shuang.sceneForTurn(sc, { panel: { level: 2 } }, 4, { level: 2 }).draw, false);
+  assert.equal(shuang.sceneForTurn(sc, {}, 4, { timeSkip: true }).draw, true);
   assert.equal(shuang.sceneForTurn(null, {}, 2), null);
 });
 

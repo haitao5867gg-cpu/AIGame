@@ -1562,7 +1562,7 @@ function xianxiaEdgeLedgerText(state) {
 
 // 爽剧模式的记账说明：去掉这个模式用不到的字段（人物档案增量、朗读情绪、专属状态、印记、越界、事件、画像标签），
 // 每集省两三千 token，记账也更快。做法：按「- 开头的一条 + 它缩进的续行」分块，整块去掉；JSON 骨架里对应的键行也去掉。
-const SHUANG_LEDGER_DROP = /npc_updates|voice_hints|stats_diff|event_check|overstep|越界|marks_add|marks_remove|persona_tags|"focus"|focus 是|"continuing"|continuing 是|rumor|"event"|suggestions/;
+const SHUANG_LEDGER_DROP = /npc_updates|voice_hints|stats_diff|event_check|overstep|越界|marks_add|marks_remove|persona_tags|"continuing"|continuing 是|rumor|"event"|suggestions/;
 function shuangLedgerFormat(text) {
   const out = [];
   let dropping = false;

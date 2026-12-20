@@ -1559,7 +1559,7 @@ function createGame(cfg, dataDir) {
       time_passes: clockEnd ? clockEnd.passes
         : (ledger.time_passes === undefined || ledger.time_passes === null ? 0 : ledger.time_passes),
       overstep: ledger.overstep,
-      scene: isShuang ? shuangMod.sceneForTurn(ledger.scene, ledger.sys, nextTurn) : ledger.scene,
+      scene: isShuang ? shuangMod.sceneForTurn(ledger.scene, ledger.sys, nextTurn, { level: state.shuang.level, timeSkip: !!timeSkip }) : ledger.scene,
       voice_hints: ledger.voice_hints,
       focus: ledger.focus,
       continuing: ledger.continuing,
