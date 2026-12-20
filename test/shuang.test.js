@@ -320,6 +320,15 @@ test('系统成长路线和战力榜：到级解锁、名次只升不降', () =>
   assert.equal(a.shuang.unlocks[0].turn, 3);
   assert.equal(shuang.applyLedger(a.shuang, {}, { turn: 4 }).gains.unlocks.length, 0); // 只报一次
   assert.ok(a.gains.rank.to < a.gains.rank.from);
+  // 战力和名次只升不降：同伴离开、物资用光都不往回掉
+  const withAlly = shuang.applyLedger(a.shuang, { allies_add: [{ name: '林小满', role: '护士' }], stock: [{ name: '粮食', qty: '5 吨' }] }, { turn: 4 });
+  const lost = shuang.applyLedger(withAlly.shuang, { allies_remove: ['林小满'], stock: [{ name: '粮食', qty: '0' }] }, { turn: 5 });
+  assert.equal(lost.shuang.allies.length, 0);
+  assert.equal(shuang.powerOf(lost.shuang), shuang.powerOf(withAlly.shuang));
+  assert.equal(lost.gains.rank.to, lost.gains.rank.from);
+  // 时光推进：把够得着的解锁告诉写手
+  const skip = shuang.directorBrief({ shuang: a.shuang, turn: 5, clock: { day: 1 } }, { nextTurn: 6, timeSkip: { label: '一个月' } });
+  assert.ok(skip.beats.some((x) => x.includes('Lv.5「抽奖」')));
   assert.equal(shuang.rankOf(100), 2000000);
   assert.ok(shuang.rankOf(1000) < 20000 && shuang.rankOf(1000) > 5000);
   assert.equal(shuang.rankOf(10000000), 1);
@@ -402,6 +411,33 @@ test('回合：快写、系统入账、结算进结果和日志、可撤回；�
   assert.equal('shuang' in n, false);
   const rn = await g.takeTurn(n.id, { action: '看看' }, () => {}, {});
   assert.equal('shuang' in rn, false);
+});
+
+test('正文流中途断掉（不到 400 字）会悄悄重写一次，正常长度不重写', async (t) => {
+  const { g, calls } = makeGame(t);
+  const w = await g.buildWorld({ mode: 'shuang', opener: 'cold' });
+  calls.length = 0;
+  await g.takeTurn(w.id, { action: '去扫货' }, () => {}, {});
+  assert.equal(calls.filter((c) => c.o.purpose === 'story').length, 1);
+  // 换一个会断流的客户端
+  const orig = llm.createClient;
+  let n = 0;
+  llm.createClient = function (...args) {
+    const c = orig.apply(this, args);
+    const real = c.completeStream;
+    c.completeStream = async (o, d) => {
+      const r = await real.call(c, o, d);
+      if (o.purpose === 'story' && n++ === 0) return Object.assign({}, r, { content: '你推开门。门外站着三个人。' });
+      return r;
+    };
+    return c;
+  };
+  const cfg = env.getConfig();
+  const g2 = game.createGame(cfg, env.resolveDataDir(cfg));
+  llm.createClient = orig;
+  const r = await g2.takeTurn(w.id, { action: '再去一趟' }, () => {}, {});
+  assert.equal(n, 2);
+  assert.ok(r.narration.length > 400);
 });
 
 test('收章不占世界锁：写满 7 集后换章，章摘要进公开状态', async (t) => {

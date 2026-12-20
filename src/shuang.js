@@ -344,7 +344,7 @@ function attrSum(sh) {
 
 // 战力：属性、等级、技能、据点和同伴一起算，保证任何一样涨了战力都跟着涨。开局正好 100，
 // 每点属性 +5、每升一级 +50，让每一集的战力数字都有看得见的一跳。
-function powerOf(sh) {
+function rawPower(sh) {
   if (!isObj(sh)) return 0;
   let p = 5 * attrSum(sh) - 100 + 50 * (clamp(int(sh.level, 1), 1, LEVEL_MAX) - 1);
   for (const s of Array.isArray(sh.skills) ? sh.skills : []) p += 2 * (GRADE_POWER[normGrade(s && s.grade)] || 0);
@@ -353,6 +353,12 @@ function powerOf(sh) {
   p += 15 * (Array.isArray(sh.stock) ? sh.stock.length : 0); // 囤的物资种类也算底气
   p += 30 * (Array.isArray(sh.titles) ? sh.titles.length : 0);
   return Math.max(0, p);
+}
+
+// 显示给玩家的战力只升不降：物资用掉、同伴离开都不会让数字往回掉（记着历史最高值 powerPeak）。
+function powerOf(sh) {
+  if (!isObj(sh)) return 0;
+  return Math.max(int(sh.powerPeak, 0), rawPower(sh));
 }
 
 function findByName(list, name) {
@@ -636,7 +642,8 @@ function applyLedger(prev, raw, ctx) {
     hooks,
   };
 
-  const after = { power: powerOf(sh), level: sh.level, points: sh.points };
+  sh.powerPeak = powerOf(sh);
+  const after = { power: sh.powerPeak, level: sh.level, points: sh.points };
   gains.beat = beat;
   gains.beatName = beat ? BEATS[beat].name : '';
   gains.thrill = thrill;
@@ -910,6 +917,8 @@ function directorBrief(state, ctx) {
   const lvSince = int(dir.lvSince, 0);
   if (c.timeSkip) {
     beats.push('这是一段时间跳跃：这段日子的积累要一次结算清楚——升了几级、属性涨到多少、据点和物资变成什么样，用系统提示列出来，再落到一个让旁人看傻眼的具体时刻。');
+    const ahead = (Array.isArray(sh.unlocks) ? sh.unlocks : []).filter((u) => u.level > sh.level && u.level <= sh.level + 5);
+    if (ahead.length) beats.push('这段时间里升到对应等级时，系统会解锁：' + ahead.map((u) => 'Lv.' + u.level + '「' + u.name + '」（' + u.desc + '）').join('；') + '。升到了就在结算里郑重宣布，并写出它生效的样子；没升到就不要提前写。');
   } else if ((sh.exp >= expNeed(sh.level) || lvSince >= (sh.level < 6 ? 2 : 3)) && sh.level < LEVEL_MAX) {
     beats.push((sh.exp >= expNeed(sh.level) ? '主角的经验已经满了' : '主角已经 ' + lvSince + ' 集没升级了') + '：这一集里让系统宣布升到 Lv.' + (sh.level + 1) + '（最好卡在最要劲的关头——临阵突破，或刚打完就升），奖励写具体（属性各加几点、解锁什么），并马上用一件事比出升级前后的差别。');
     const hit = (Array.isArray(sh.unlocks) ? sh.unlocks : []).find((u) => u.level === sh.level + 1);
