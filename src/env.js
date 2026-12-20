@@ -20,6 +20,7 @@ const DEFAULTS = Object.freeze({
   STORY_HISTORY_BUDGET: '30000', // v3：本世前文按原文给模型的字符预算，超出的更早部分用章摘要
   STORY_MODEL: '',          // v3 写正文的模型；空 = LLM_MODEL_WORLD
   SHUANG_PLAN: '0',          // 爽剧模式：写正文前先让快速模型出一个分镜（1 开 / 0 关）。实验开关。
+  SHUANG_TEMPERATURE: '',    // 爽剧模式写正文的温度；空 = 用网关默认。实验开关。
   SHUANG_WRITING: 'fast',   // 爽剧模式写正文的模式：fast（默认，不思考、出字快）/ fine / deep
   STORY_LEDGER_MODEL: '',   // v3 记账（抽数值 / 物品 / 线索）的模型；空 = LLM_MODEL
   LLM_TIMEOUT_MS: '90000',

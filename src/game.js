@@ -1441,6 +1441,9 @@ function createGame(cfg, dataDir) {
     // 爽剧模式要的是快：默认不思考直接写（SHUANG_WRITING 可改成 fine / deep）。
     if (isShuang) mode = writingMode.MODES[cfg.SHUANG_WRITING] ? cfg.SHUANG_WRITING : 'fast';
     const wc = writingMode.writingCall(cfg, mode);
+    if (isShuang && cfg.SHUANG_TEMPERATURE !== '' && Number.isFinite(Number(cfg.SHUANG_TEMPERATURE))) {
+      wc.extraBody.temperature = Math.max(0, Math.min(2, Number(cfg.SHUANG_TEMPERATURE)));
+    }
     const dueThreads = dueThreadsOf(state);
     const statNames = (Array.isArray(state.stats) ? state.stats : [])
       .filter((st) => st && st.kind !== 'rank' && typeof st.name === 'string' && st.name)

@@ -1,5 +1,7 @@
 'use strict';
 
+const shuangMod = require('./shuang.js'); // 纯函数，只用来给世界列表算战力
+
 // 第 3 节：文件存储。
 // - 原子写：同目录 tmp 文件 + rename（覆盖 state.json）
 // - jsonl 追加：单行 appendFileSync，永不删除
@@ -326,6 +328,8 @@ function listWorlds(dataDir) {
       awaitingRebirth: !!state.awaitingRebirth,
       adultMode: state.adultMode === true, // 成人模式世界：首页卡片标 18+
       shuang: !!(state.shuang && state.shuang.v === 1), // 爽剧模式世界：首页卡片标「爽剧」
+      // 爽剧模式：卡片上直接显示等级和战力（只要这两个数，别的不带）。
+      ...(state.shuang && state.shuang.v === 1 ? { shuangLevel: Number(state.shuang.level) || 1, shuangPower: shuangMod.powerOf(state.shuang) } : {}),
       excerpt: worldExcerpt(state),
     });
   }

@@ -195,7 +195,16 @@ var Tts = (function () {
   var GROUP_MAX_CHARS = 300;
 
   function paramsFor(i, turn) {
-    return turn.previewParams || paramsForParagraph(turn.hints, i);
+    if (turn.previewParams) return turn.previewParams;
+    var p = paramsForParagraph(turn.hints, i);
+    // 爽剧模式：以【开头的系统提示用一个固定的「系统」音色读（和旁白、人物都不一样），语气平、语速稍快。
+    var text = turn.paras && typeof turn.paras[i] === 'string' ? turn.paras[i].replace(/^\s+/, '') : '';
+    if (text.charAt(0) === '【' && typeof Shuang !== 'undefined' && typeof currentState !== 'undefined' && Shuang.on(currentState)) {
+      p.voice = npcVoiceFor('系统');
+      p.mood = 'calm';
+      p.pace = 'fast';
+    }
+    return p;
   }
 
   function isAdultPara(turn) {

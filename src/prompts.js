@@ -1305,7 +1305,7 @@ function buildShuangWriterMessages(state, ctx) {
   const chapterTurn = Number.isSafeInteger(c.chapterTurn) && c.chapterTurn >= 1 ? c.chapterTurn : 1;
   const nextTurn = (Number(s.turn) || 0) + 1;
   const action = String(c.action == null ? '' : c.action) || '（读者没有写，顺着眼下的局面让主角主动出手）';
-  const brief = shuang.directorBrief(s, { nextTurn, chapterTurn, timeSkip: c.timeSkip });
+  const brief = shuang.directorBrief(s, { nextTurn, chapterTurn, timeSkip: c.timeSkip, action: c.action });
   const system = shuang.writerSystem(s, { intimacy: INTIMACY_COMMON + '\n' + (c.adult ? INTIMACY_ADULT_ON : INTIMACY_ADULT_OFF) });
 
   const one = ['剧名《' + title + '》，现在写第 ' + nextTurn + ' 集' + (card && card.title ? '（第 ' + card.index + ' 章《' + card.title + '》）' : '') + '。'];
@@ -1333,6 +1333,9 @@ function buildShuangWriterMessages(state, ctx) {
   if (threads.length) two.push('还没解开的悬念：' + threads.join('；'));
   const visible = String((c.history && c.history.text) || '') + '\n' + Object.values(b.prologue || {}).join('\n') + '\n' + ((b.start && b.start.situation) || '');
   const facts = splitFacts(s.facts, visible);
+  // 已经在正文里定下的事（最近的十来条）：点出来，别写矛盾了。
+  if (facts.seen.length) two.push('已经定下的事（前情里写过，不要写出矛盾）：' + facts.seen.slice(-10).join('；'));
+  if (brief.looseNote) two.push(brief.looseNote);
   if (facts.unseen.length) two.push('背景设定（读者还不知道，第一次写进正文时要让主角当场得知或想起）：' + facts.unseen.join('；'));
   if (Array.isArray(b.rules) && b.rules.length) two.push('世界规则：' + b.rules.join('；'));
 
@@ -1368,7 +1371,7 @@ function buildShuangPlanMessages(state, ctx) {
   const c = ctx || {};
   const b = s.bible || {};
   const nextTurn = (Number(s.turn) || 0) + 1;
-  const brief = shuang.directorBrief(s, { nextTurn, chapterTurn: c.chapterTurn, timeSkip: c.timeSkip });
+  const brief = shuang.directorBrief(s, { nextTurn, chapterTurn: c.chapterTurn, timeSkip: c.timeSkip, action: c.action });
   const tail = String((c.history && c.history.text) || (b.start && b.start.situation) || '').slice(-1800);
   const user = [
     section('前情的结尾', tail || '（故事刚开始）'),

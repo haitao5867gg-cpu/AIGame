@@ -448,6 +448,7 @@ var Shuang = (function () {
     if (g.levelUp) line(card, '升级', 'Lv.' + g.levelUp.from + ' → Lv.' + g.levelUp.to, 'gold');
     (g.unlocks || []).forEach(function (u) { line(card, '新功能', '「' + u.name + '」' + (u.desc ? '——' + u.desc : ''), 'gold'); });
     if (g.rank && g.rank.to < g.rank.from) line(card, '战力榜', '第 ' + fmt(g.rank.from) + ' 名 → 第 ' + fmt(g.rank.to) + ' 名', 'up');
+    if (!g.levelUp && g.exp > 0 && g.expNeed) line(card, '经验', '+' + fmt(g.exp) + '　（' + fmt(g.expNow) + ' / ' + fmt(g.expNeed) + (g.expNow >= g.expNeed ? '，下一集升级' : '') + '）');
     var attrs = g.attrs || {};
     var parts = [];
     ATTR_ORDER.forEach(function (a) { if (attrs[a] > 0) parts.push(a + ' +' + attrs[a]); });
