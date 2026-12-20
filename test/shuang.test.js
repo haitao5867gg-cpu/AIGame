@@ -157,6 +157,29 @@ test('读者想歇着：导演不往面前塞交锋，爽点换成对比', () =>
   assert.ok(q.beats[0].includes('读者的行动永远先写'));
 });
 
+test('后期：名单快清完时引新对头、名单满了挪走已清算的、路线走完后系统进阶', () => {
+  const sh = fresh();
+  sh.enemies[0].status = 'done';
+  const b = shuang.directorBrief({ shuang: sh, turn: 9, clock: { day: 1 } }, { nextTurn: 10, action: '出门' });
+  assert.ok(b.beats.some((x) => x.includes('清算名单快清完了')));
+  assert.ok(!shuang.directorBrief({ shuang: fresh(), turn: 9, clock: { day: 1 } }, { nextTurn: 10 }).beats.some((x) => x.includes('清算名单快清完了')));
+  // 名单满 10 个，再来新的就挪走一个已清算的
+  for (let i = 0; i < 8; i++) sh.enemies.push({ name: '路人' + i, role: '', grudge: '', tier: 2, status: 'open', hits: 0, note: '', turn: 1 });
+  const a = shuang.applyLedger(sh, { enemy_add: [{ name: '黑龙', role: '帮主', grudge: '放话要吞并你', tier: 3 }] }, { turn: 10 });
+  assert.equal(a.shuang.enemies.length, 10);
+  assert.ok(a.shuang.enemies.some((e) => e.name === '黑龙') && !a.shuang.enemies.some((e) => e.name === '周倩'));
+  // 路线走完之后
+  const hi = fresh(); hi.level = 15; hi.exp = shuang.expNeed(15);
+  hi.unlocks = [{ level: 3, name: '商城', desc: '', turn: 3 }, { level: 12, name: '领域', desc: '', turn: 20 }];
+  const d = shuang.directorBrief({ shuang: hi, turn: 30, clock: { day: 1 } }, { nextTurn: 31 });
+  assert.ok(d.beats.some((x) => x.includes('成长路线已经走完了') && x.includes('Lv.16')));
+  const u = shuang.applyLedger(hi, { level_up: true, unlock_add: { name: '时间静止', desc: '十秒内万物不动' } }, { turn: 31 });
+  assert.equal(u.shuang.unlocks.length, 3);
+  assert.deepEqual(u.gains.unlocks.map((x) => x.name), ['时间静止']);
+  // 路线没走完时不收
+  assert.equal(shuang.applyLedger(fresh(), { unlock_add: { name: '乱加', desc: '' } }, { turn: 2 }).shuang.unlocks.some((x) => x.name === '乱加'), false);
+});
+
 test('上一集的尾巴：记账挑出来，下一集提醒圆上，只留一集', () => {
   const sh = fresh();
   const a = shuang.applyLedger(sh, { loose_ends: ['货拿走了，钱还没说怎么结', '', '三辆货车是谁的没交代', '多的不要'] }, { turn: 1 });

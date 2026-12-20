@@ -480,7 +480,13 @@ function applyLedger(prev, raw, ctx) {
   for (const e of Array.isArray(r.enemy_add) ? r.enemy_add : []) {
     if (!isObj(e)) continue;
     const name = str(e.name, 12);
-    if (!name || findByName(sh.enemies, name) || sh.enemies.length >= ENEMIES_MAX) continue;
+    if (!name || findByName(sh.enemies, name)) continue;
+    if (sh.enemies.length >= ENEMIES_MAX) {
+      // 名单满了：把最早清算掉的那个挪走给新对头腾位置；一个清算掉的都没有就不收。
+      const gone = sh.enemies.find((x) => x.status === 'done');
+      if (!gone) continue;
+      sh.enemies = sh.enemies.filter((x) => x !== gone);
+    }
     sh.enemies.push({ name, role: str(e.role, 20), grudge: str(e.grudge, 60), tier: clamp(int(e.tier, 2), 1, 3), status: 'open', hits: 0, note: '', turn });
   }
   const HOW = { '打脸': 'hit', '重创': 'hit', '跪服': 'done', '清算': 'done', hit: 'hit', done: 'done' };
@@ -595,6 +601,13 @@ function applyLedger(prev, raw, ctx) {
   }
   // 升到了解锁等级：系统成长路线上的功能点亮。
   gains.unlocks = [];
+  // 路线走完之后的系统进阶：正文里系统新解锁的功能（记账给 unlock_add），接在路线后面。
+  if (isObj(r.unlock_add) && Array.isArray(sh.unlocks) && sh.unlocks.every((u) => sh.level >= u.level)) {
+    const name = str(r.unlock_add.name, 10);
+    if (name && !sh.unlocks.some((u) => u.name === name) && sh.unlocks.length < 12) {
+      sh.unlocks.push({ level: sh.level, name, desc: str(r.unlock_add.desc, 30), turn: 0 });
+    }
+  }
   for (const u of Array.isArray(sh.unlocks) ? sh.unlocks : []) {
     if (!u.turn && sh.level >= u.level) { u.turn = turn || 1; gains.unlocks.push({ name: u.name, desc: u.desc, level: u.level }); }
   }
@@ -847,6 +860,7 @@ const WRITER_RULES = [
   '5. 主角不吃哑巴亏：对头可以嚣张、可以人多，但这一集结束时占便宜的必须是主角。真要写主角受挫，只能写成结尾的钩子，下一集就还回去。',
   '6. 系统是主角独有的：系统提示单独成行，写成【叮！……】或【系统：……】，口吻按任务书里的设定。每集 2~5 条，只在要紧处出现，别连刷一长串：同类的收获合并成一条，一条里最多列三四样，挑最值钱、数量最吓人的写（【收纳完成：冻肉 3 吨、大米 5 吨、矿泉水 2000 桶……共计 12 吨】）。系统的设定前后一致（说了无限仓库就别再写剩余空间）。',
   '7. 每集至少一样已经到手的收益（只发布新任务不算），写进系统提示里结算清楚，带数字：属性、技能、成批的物资、据点设施、新的同伴、系统货币——哪怕这一集读者只是在说话、在等。所有数值从任务书的面板接着往上写，变了就写出新值（【力量 +3：12→15】【经验 +60：90/100】）；升一级要的经验按面板，一集最多升一级，升级后经验从 0 重新攒；每升一级，系统固定给四项属性各 +3（写进升级提示里，另外的奖励再加）；属性奖励直接加到四项属性上，不发「自由属性点」「待分配点」这类要读者自己记的东西（面板上没有这一栏）——读者说要加点，就拿这一集的奖励或系统货币当场加，写出加完的新值；不要写「战力」的数字和战力榜的具体名次（面板会自己算）。',
+  '7b. 奖励要换花样，别每集都是「属性 +N」：新技能、老技能升品、称号、据点的新设施、手下觉醒新本事、稀有装备、新地盘、系统的新功能，轮着来；越往后奖励越要配得上主角的身份（开局是一箱饼干，后期是一座仓库、一支队伍）。',
   '8. 变强要看得见：数值涨了，马上用一件具体的事比出来——以前搬不动的现在单手拎，以前要躲的现在一脚踹飞；别人为半瓶水拼命，主角的仓库按吨算。',
   '9. 对头要让人来气：嘴脸具体（抢功、克扣、当众羞辱、翻脸不认人），台词嚣张但像真人说的；挨了收拾之后的狼狈也要具体。',
   '10. 时间走得快：眼前的事办完了、接下来没有要紧的戏，就用一句话把时间往前推（「当天夜里」「第三天一早」），直接落到下一个有戏的时刻；准备、赶路、等待不展开写。时间、地点和前文连贯。',
@@ -948,7 +962,12 @@ function directorBrief(state, ctx) {
     if (ahead.length) beats.push('这段时间里升到对应等级时，系统会解锁：' + ahead.map((u) => 'Lv.' + u.level + '「' + u.name + '」（' + u.desc + '）').join('；') + '。升到了就在结算里郑重宣布，并写出它生效的样子；没升到就不要提前写。');
   } else if ((sh.exp >= expNeed(sh.level) || lvSince >= (sh.level < 6 ? 2 : 3)) && sh.level < LEVEL_MAX) {
     beats.push((sh.exp >= expNeed(sh.level) ? '主角的经验已经满了' : '主角已经 ' + lvSince + ' 集没升级了') + '：这一集里让系统宣布升到 Lv.' + (sh.level + 1) + '（最好卡在最要劲的关头——临阵突破，或刚打完就升），奖励写具体（属性各加几点、解锁什么），并马上用一件事比出升级前后的差别。');
-    const hit = (Array.isArray(sh.unlocks) ? sh.unlocks : []).find((u) => u.level === sh.level + 1);
+    const allUnlocks = Array.isArray(sh.unlocks) ? sh.unlocks : [];
+    const lastUnlock = allUnlocks.length ? allUnlocks[allUnlocks.length - 1].level : 0;
+    if (allUnlocks.length && sh.level + 1 > lastUnlock && (sh.level + 1 - lastUnlock) % 4 === 0) {
+      beats.push('系统的成长路线已经走完了：升到 Lv.' + (sh.level + 1) + ' 时让系统迎来一次进阶，解锁一项全新的、比之前都厉害的功能（你来设计，贴合这个系统的玩法，名字直白），郑重宣布并让主角当场用一次。');
+    }
+    const hit = allUnlocks.find((u) => u.level === sh.level + 1);
     if (hit) beats.push('升到 Lv.' + hit.level + ' 时，系统解锁新功能「' + hit.name + '」（' + hit.desc + '）：用系统提示郑重宣布，并让主角当场用一次，写出它第一次生效的样子。');
   }
 
@@ -987,6 +1006,9 @@ function directorBrief(state, ctx) {
   const targetGap = target ? turn - int(target.turn, 0) : 0;
   const enemySince = int(dir.enemySince, 0);
   let enemyHook = '';
+  if (openEnemies.length <= 1 && turn > 6 && !quiet) {
+    beats.push('清算名单快清完了：这一集里（或在结尾的钩子里）引出一个比之前所有对头都强的新对头——有名字、有势力，并且已经对主角做了一件让人来气的事（抢了他的人或货、放话要吞并他、害了他护着的人）。写清楚他是谁、凭什么嚣张。');
+  }
   if (target && turn >= 2) {
     const who = '【' + target.name + '】（' + (target.role || '清算名单上的人') + '——' + target.grudge + '）';
     if (quiet) {
@@ -1085,6 +1107,7 @@ function ledgerRules(state) {
     ' "allies_add":[{"name":"≤8 字","role":"≤14 字"}]（明确跟了主角的人），"allies_remove":["名字"],',
     ' "stock":[{"name":"物资名 ≤10 字","qty":"现在一共有多少，如 200 箱 / 3 吨"}]（大宗物资按大类合并记——粮食、饮水、肉类、燃料、药品、武器、建材这样的大类，一集最多记 4 条，数量写这一类现在的总量，拿不准就写约数如「约 5 吨」；用光了写 0），',
     ' "base":{"name":"据点名","level_up":false,"facilities_add":["新增的设施 ≤10 字"]}（据点或基地车升了级、设施已经建成时才给；还没解锁、还差材料的不算），',
+    ' "unlock_add":{"name":"≤8 字","desc":"≤24 字"}（只有面板上的「下一个要解锁的功能」已经没有了、而正文里系统又解锁了全新的功能时才给），',
     ' "title_add":"系统新授予的称号 ≤8 字，没有就空",',
     ' "choices":[{"tone":"狠","text":"≤24 字"},{"tone":"阴","text":"≤24 字"},{"tone":"稳","text":"≤24 字"}]',
     '}',
