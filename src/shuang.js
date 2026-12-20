@@ -655,7 +655,10 @@ function applyLedger(prev, raw, ctx) {
     if (s && !loose.includes(s)) loose.push(s);
     if (loose.length >= 2) break;
   }
+  const beatCounts = Object.assign({}, isObj(dir.beatCounts) ? dir.beatCounts : {});
+  if (beat) beatCounts[beat] = int(beatCounts[beat], 0) + 1;
   sh.director = {
+    beatCounts,
     loose,
     enemySince: gains.enemies.length ? 0 : int(dir.enemySince, 0) + 1,
     lastChars: int(c.chars, 0),
@@ -862,6 +865,7 @@ const WRITER_RULES = [
   '7. 每集至少一样已经到手的收益（只发布新任务不算），写进系统提示里结算清楚，带数字：属性、技能、成批的物资、据点设施、新的同伴、系统货币——哪怕这一集读者只是在说话、在等。所有数值从任务书的面板接着往上写，变了就写出新值（【力量 +3：12→15】【经验 +60：90/100】）；升一级要的经验按面板，一集最多升一级，升级后经验从 0 重新攒；每升一级，系统固定给四项属性各 +3（写进升级提示里，另外的奖励再加）；属性奖励直接加到四项属性上，不发「自由属性点」「待分配点」这类要读者自己记的东西（面板上没有这一栏）——读者说要加点，就拿这一集的奖励或系统货币当场加，写出加完的新值；不要写「战力」的数字和战力榜的具体名次（面板会自己算）。',
   '7b. 奖励要换花样，别每集都是「属性 +N」：新技能、老技能升品、称号、据点的新设施、手下觉醒新本事、稀有装备、新地盘、系统的新功能，轮着来；越往后奖励越要配得上主角的身份（开局是一箱饼干，后期是一座仓库、一支队伍）。',
   '8. 变强要看得见：数值涨了，马上用一件具体的事比出来——以前搬不动的现在单手拎，以前要躲的现在一脚踹飞；别人为半瓶水拼命，主角的仓库按吨算。',
+  '8b. 账要算到底：同一个对头被收拾过两三次之后，就该有个了结（死、废、跪服、被自己人抛弃、滚出这片地方），不要让每个对头都放一句「你等着」然后跑掉、下次再来。名单上的人一个个划掉，才有清算的痛快。',
   '9. 对头要让人来气：嘴脸具体（抢功、克扣、当众羞辱、翻脸不认人），台词嚣张但像真人说的；挨了收拾之后的狼狈也要具体。',
   '10. 时间走得快：眼前的事办完了、接下来没有要紧的戏，就用一句话把时间往前推（「当天夜里」「第三天一早」），直接落到下一个有戏的时刻；准备、赶路、等待不展开写。时间、地点和前文连贯。',
   '10b. 钱、车、人手这类现实条件，用一句话交代来路（刷卡、贷款、卖房、系统给的），别凭空冒出来。',
@@ -992,6 +996,15 @@ function directorBrief(state, ctx) {
   else if (since >= 1 && turn > 1) must = '上一集只有铺垫、没有痛快的爽点：这一集必须把结果当场兑现，不许再只留悬念。';
   beats.push('这一集的爽点，从下面挑最贴合读者行动的一种来写（最近用过的是：' + (avoid.map((k) => BEATS[k].name).join('、') || '无') + '，别重复）：\n· ' + menu);
 
+  // 长局里打脸和碾压会占到八成：每三集指定一种用得最少的爽点，逼着换花样（读者想歇着的集除外）。
+  if (!quiet && turn > 3 && turn % 3 === 1) {
+    const counts = isObj(dir.beatCounts) ? dir.beatCounts : {};
+    const pool = BEAT_KEYS.filter((k) => k !== 'faceslap' && k !== 'crush' && k !== 'levelup' && !avoid.includes(k));
+    pool.sort((a, b) => (int(counts[a], 0) - int(counts[b], 0)) || (BEAT_KEYS.indexOf(a) - BEAT_KEYS.indexOf(b)));
+    const want = pool[0];
+    if (want) beats.push('换个花样：这一集的主爽点优先写成「' + BEATS[want].name + '」——' + BEATS[want].how + '。只要读者的行动碰得上就这么写（打脸、碾压最近用得太多了）；实在碰不上再用别的。');
+  }
+
   // 同一种爽点连着用了两集：点名换掉。
   if (recent.length >= 2 && recent[recent.length - 1] === recent[recent.length - 2] && BEATS[recent[recent.length - 1]]) {
     beats.push('最近两集的主爽点都是「' + BEATS[recent[recent.length - 1]].name + '」，读者要腻了：这一集换一种（上面三种里挑），不要再以「' + BEATS[recent[recent.length - 1]].name + '」为主。');
@@ -1005,6 +1018,12 @@ function directorBrief(state, ctx) {
   const target = reachable[0] || null;
   const targetGap = target ? turn - int(target.turn, 0) : 0;
   const enemySince = int(dir.enemySince, 0);
+  // 被打脸够多次还没了结的人：这一集只要他在场就彻底了结，别再让他放句狠话跑掉。
+  const overdue = openEnemies.filter((e) => int(e.hits, 0) >= (e.tier >= 3 ? 4 : (e.tier === 2 ? 3 : 2)))
+    .sort((a, b) => int(b.hits, 0) - int(a.hits, 0))[0];
+  if (overdue && !quiet) {
+    beats.push('【' + overdue.name + '】已经被主角收拾过 ' + overdue.hits + ' 次了，还在蹦跶。这一集只要他出场，就把这笔账彻底了结——死、废、跪服认主、被自己人抛弃或被赶出这片地方，写成翻不了身的结局；不许再让他放一句狠话走人。' + '读者的行动要是明说了放他一马，就照读者的。');
+  }
   let enemyHook = '';
   if (openEnemies.length <= 1 && turn > 6 && !quiet) {
     beats.push('清算名单快清完了：这一集里（或在结尾的钩子里）引出一个比之前所有对头都强的新对头——有名字、有势力，并且已经对主角做了一件让人来气的事（抢了他的人或货、放话要吞并他、害了他护着的人）。写清楚他是谁、凭什么嚣张。');

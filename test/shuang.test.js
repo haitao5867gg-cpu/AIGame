@@ -180,6 +180,25 @@ test('后期：名单快清完时引新对头、名单满了挪走已清算的�
   assert.equal(shuang.applyLedger(fresh(), { unlock_add: { name: '乱加', desc: '' } }, { turn: 2 }).shuang.unlocks.some((x) => x.name === '乱加'), false);
 });
 
+test('后期：每三集指定一种用得最少的爽点；被打脸够次数的人要求彻底了结', () => {
+  const sh = fresh();
+  sh.director.beatCounts = { faceslap: 9, crush: 7, loot: 2, contrast: 1 };
+  sh.director.recent = ['faceslap', 'crush'];
+  const b = shuang.directorBrief({ shuang: sh, turn: 6, clock: { day: 1 } }, { nextTurn: 7, action: '出门' });
+  const line = b.beats.find((x) => x.includes('换个花样'));
+  assert.ok(line && line.includes('「先知」')); // 一次都没用过的里面排最前的
+  assert.ok(!shuang.directorBrief({ shuang: sh, turn: 7, clock: { day: 1 } }, { nextTurn: 8, action: '出门' }).beats.some((x) => x.includes('换个花样')));
+  // 记账累计爽点次数
+  const a = shuang.applyLedger(sh, { beat: 'loot', thrill: 2 }, { turn: 7 });
+  assert.equal(a.shuang.director.beatCounts.loot, 3);
+  // 了结
+  sh.enemies[0].hits = 2; sh.enemies[0].status = 'hit';
+  const c = shuang.directorBrief({ shuang: sh, turn: 7, clock: { day: 1 } }, { nextTurn: 8, action: '出门' });
+  assert.ok(c.beats.some((x) => x.includes('【周倩】已经被主角收拾过 2 次') && x.includes('彻底了结')));
+  const q = shuang.directorBrief({ shuang: sh, turn: 7, clock: { day: 1 } }, { nextTurn: 8, action: '回家睡觉' });
+  assert.ok(!q.beats.some((x) => x.includes('彻底了结')));
+});
+
 test('上一集的尾巴：记账挑出来，下一集提醒圆上，只留一集', () => {
   const sh = fresh();
   const a = shuang.applyLedger(sh, { loose_ends: ['货拿走了，钱还没说怎么结', '', '三辆货车是谁的没交代', '多的不要'] }, { turn: 1 });
