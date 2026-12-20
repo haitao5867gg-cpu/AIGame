@@ -410,18 +410,11 @@ function applyLedger(prev, raw, ctx) {
     if (old && GRADES.indexOf(g) > GRADES.indexOf(old.grade)) { gains.skillsUp.push({ name: old.name, from: old.grade, to: g }); old.grade = g; }
   }
 
-  // 任务：先接新的，再结算完成 / 作废的——同一集里发布又完成的任务也能结算（同时最多 3 个）。
-  for (const t of Array.isArray(r.tasks_add) ? r.tasks_add : []) {
-    const task = normTask(t, turn);
-    if (!task || sh.tasks.some((x) => x.title === task.title)) continue;
-    sh.tasks.push(task);
-    gains.tasksNew.push({ title: task.title, goal: task.goal, reward: task.reward });
-    if (gains.tasksNew.length >= 2) break;
-  }
-
+  // 任务（同时最多 3 个）：先结算 / 作废面板上原有的，再接新的，最后结算「这一集发布又当场完成」的。
+  const doneLeft = [];
   for (const t of Array.isArray(r.tasks_done) ? r.tasks_done : []) {
     const old = findTask(sh.tasks, t);
-    if (!old) continue;
+    if (!old) { doneLeft.push(t); continue; }
     sh.tasks = sh.tasks.filter((x) => x !== old);
     gains.tasksDone.push({ title: old.title, reward: old.reward });
   }
@@ -430,7 +423,21 @@ function applyLedger(prev, raw, ctx) {
     if (old) sh.tasks = sh.tasks.filter((x) => x !== old);
   }
   sh.tasks = sh.tasks.filter((x) => turn - int(x.turn, 0) < TASK_STALE_TURNS);
-  gains.tasksNew = gains.tasksNew.filter((n) => sh.tasks.some((x) => x.title === n.title)); // 当集完成的不再算「新任务」
+  const added = [];
+  for (const t of Array.isArray(r.tasks_add) ? r.tasks_add : []) {
+    const task = normTask(t, turn);
+    if (!task || sh.tasks.some((x) => x.title === task.title)) continue;
+    sh.tasks.push(task);
+    added.push(task);
+    if (added.length >= 2) break;
+  }
+  for (const t of doneLeft) {
+    const fresh = findTask(added.filter((x) => sh.tasks.includes(x)), t);
+    if (!fresh) continue;
+    sh.tasks = sh.tasks.filter((x) => x !== fresh);
+    gains.tasksDone.push({ title: fresh.title, reward: fresh.reward });
+  }
+  gains.tasksNew = added.filter((x) => sh.tasks.includes(x)).map((x) => ({ title: x.title, goal: x.goal, reward: x.reward }));
   while (sh.tasks.length > TASKS_MAX) sh.tasks.shift();
   // 清算名单：新仇人、还没还回去的账、这一集谁付了代价。
   for (const e of Array.isArray(r.enemy_add) ? r.enemy_add : []) {

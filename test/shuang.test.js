@@ -268,6 +268,10 @@ test('任务：标题差几个字也能结算，太久没动的自动作废', ()
   assert.deepEqual(same.gains.tasksDone.map((x) => x.title), ['清场']);
   assert.equal(same.gains.tasksNew.length, 0);
   assert.deepEqual(same.shuang.tasks.map((x) => x.title), ['第一桶金']);
+  // 完成一个任务、又发了同名的新任务：新任务要留下
+  const again = shuang.applyLedger(sh, { tasks_done: ['第一桶金'], tasks_add: [{ title: '第一桶金', goal: '再来一次', reward: '力量 +5' }] }, { turn: 2 });
+  assert.equal(again.gains.tasksDone.length, 1);
+  assert.deepEqual(again.shuang.tasks.map((x) => x.goal), ['再来一次']);
   const c = shuang.applyLedger(b.shuang, {}, { turn: 7 });
   assert.deepEqual(c.shuang.tasks.map((x) => x.title), ['立威']); // 第 0 集发的「第一桶金」过期
 });
