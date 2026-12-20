@@ -19,6 +19,7 @@ const DEFAULTS = Object.freeze({
   NARRATIVE_STYLE: 'v3',   // v3（默认）：隐藏大纲 + 写正文与记账分两步；v1 / v2：改版前的单次回合调用
   STORY_HISTORY_BUDGET: '30000', // v3：本世前文按原文给模型的字符预算，超出的更早部分用章摘要
   STORY_MODEL: '',          // v3 写正文的模型；空 = LLM_MODEL_WORLD
+  SHUANG_WRITING: 'fast',   // 爽剧模式写正文的模式：fast（默认，不思考、出字快）/ fine / deep
   STORY_LEDGER_MODEL: '',   // v3 记账（抽数值 / 物品 / 线索）的模型；空 = LLM_MODEL
   LLM_TIMEOUT_MS: '90000',
   LLM_DAILY_TOKEN_LIMIT: '2000000',

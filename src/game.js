@@ -19,6 +19,7 @@ const outlineMod = require('./outline.js');
 const historyMod = require('./history.js');
 const writingMode = require('./writing-mode.js');
 const adultMode = require('./adult-mode.js');
+const shuangMod = require('./shuang.js');
 
 // 正在后台总结画像的玩家（key = dataDir + playerId，避免多个 createGame 实例互相误判）。
 // 后台总结在 takeTurn 里「不 await」发起，靠 finally 从这里移除，防止同一玩家重复触发。
@@ -222,6 +223,8 @@ function toPublicLogRecord(rec) {
       reason: d.reason, life: d.life, inheritedReputation: d.inheritedReputation,
     } : null,
     ...(e.scene && e.scene.draw === true ? { scene: toPublicScene(e.scene) } : {}),
+    // 爽剧模式：这一集的结算（爽点、战力变化、奖励），前端翻回旧集时照样能看结算卡。
+    ...(e.shuang && typeof e.shuang === 'object' && !Array.isArray(e.shuang) ? { shuang: e.shuang } : {}),
     voice_hints: engine.normalizeVoiceHints(e.voice_hints),
     ts: e.ts,
   };
@@ -598,7 +601,11 @@ function createGame(cfg, dataDir) {
     const data = input || {};
     const hk = hooks || {};
     const stageHook = (k) => { if (typeof hk.onStage === 'function') { try { hk.onStage(k); } catch (_) { /* 忽略 */ } } };
-    const seed = typeof data.seed === 'string' ? data.seed.trim() : '';
+    // 爽剧模式（mode:'shuang'）：开局用预设（opener）或玩家自己写的一句话；预设 + 一句话时，一句话作为补充。
+    const isShuang = data.mode === 'shuang';
+    const opener = isShuang ? shuangMod.openerById(data.opener) : null;
+    const rawSeed = typeof data.seed === 'string' ? (isShuang ? data.seed.trim().slice(0, 300) : data.seed.trim()) : '';
+    const seed = opener ? opener.seed : (isShuang && rawSeed ? '末世 + 系统：' + rawSeed : rawSeed);
     if (!seed) throw httpError(400, '请用一句话描述世界观（seed 不能为空）');
     // 2026-11-12 起建世界不再手动分点：名字、形象可空（AI 起名），另收一句「你是谁」，AI 据此给 3 个出身。
     const givenName = (typeof data.name === 'string' && data.name.trim()) ? data.name.trim().slice(0, 12) : '';
@@ -606,7 +613,8 @@ function createGame(cfg, dataDir) {
     const identity = (typeof data.identity === 'string' && data.identity.trim()) ? data.identity.trim().slice(0, 80) : '';
     // 成人模式：权限 / 年龄确认 / 网关配置由 server.js 先查；这里只拦涉及未成年人的性内容。
     const adult = data.adultMode === true;
-    if (adult) adultMode.assertSeedAllowed([seed, identity, givenName, givenAppearance]);
+    if (adult) adultMode.assertSeedAllowed([seed, rawSeed, identity, givenName, givenAppearance]);
+    const shuangExtra = isShuang ? [opener ? rawSeed : '', identity].filter(Boolean).join('；') : '';
     const id = newWorldId();
 
     return store.withWorldLock(id, async () => {
@@ -614,10 +622,14 @@ function createGame(cfg, dataDir) {
       stageHook('world');
       const wp = await callParsedLive(
         'world', worldModel,
-        prompts.buildWorldMessages(seed, { name: givenName, appearance: givenAppearance, identity }),
-        { seed, name: givenName, appearance: givenAppearance, identity }, usages,
+        isShuang
+          ? shuangMod.buildWorldMessages(seed, { name: givenName, appearance: givenAppearance, identity: shuangExtra })
+          : prompts.buildWorldMessages(seed, { name: givenName, appearance: givenAppearance, identity }),
+        { seed, name: givenName, appearance: givenAppearance, identity, shuang: isShuang }, usages,
         // 建世界也用低强度思考：深度思考加上出身、大纲要等好几分钟。
-        { extraBody: writingMode.writingCall(cfg, 'fine').extraBody },
+        // 爽剧模式的开局多了系统、清算名单和灾变时间表，网关默认的 4096 输出上限不够，放宽到 8000。
+        // 而且不思考直接写（实测约 35 秒，思考要 60~90 秒，质量没差）。
+        { extraBody: isShuang ? Object.assign(writingMode.writingCall(cfg, 'fast').extraBody, { max_tokens: 8000 }) : writingMode.writingCall(cfg, 'fine').extraBody },
         hk.onProgress,
       );
       const hero = wp.parsed.hero && typeof wp.parsed.hero === 'object' ? wp.parsed.hero : {};
@@ -636,7 +648,7 @@ function createGame(cfg, dataDir) {
       let state;
       try {
         state = engine.createWorld(
-          { id, seed, name, appearance, look, bible, apex, alloc: data.alloc, genre: rawGenre, origins: wp.parsed.origins },
+          { id, seed, name, appearance, look, bible, apex, alloc: data.alloc, genre: isShuang ? 'game' : rawGenre, origins: isShuang ? [] : wp.parsed.origins },
           { rng: Math.random, now: Date.now() },
         );
       } catch (err) {
@@ -661,7 +673,19 @@ function createGame(cfg, dataDir) {
         const edge = sanitizeEdge(wp.parsed.edge);
         if (edge) state.edge = edge;
       }
+      if (isShuang) {
+        // 爽剧模式：系统面板、清算名单、灾变时间表（建后不改模式）；主角强弱只看系统面板，不用世界专属状态。
+        state.shuang = shuangMod.initShuang(wp.parsed.shuang, { opener: opener ? opener.id : 'custom' });
+        state.stats = [];
+      }
       // 叙事 v3：建世界时顺带生成作者自用的隐藏大纲；失败不阻断建世界，第一回合再补。
+      // 爽剧模式不等大纲（开局要快）：世界先存下，大纲在后台规划，头几集靠导演节拍就能写。
+      if (isShuang) {
+        stageHook('save');
+        store.saveWorld(dataDir, state);
+        setImmediate(() => planOutlineDetached(id));
+        return publicWorld(state);
+      }
       if (cfg.NARRATIVE_STYLE === 'v3') {
         stageHook('outline');
         await ensureOutlineOnState(state, [], usages, hk.onProgress);
@@ -711,6 +735,28 @@ function createGame(cfg, dataDir) {
   const pendingGenre = new Set();
   // 叙事 v3：已排队后台规划大纲的世界。
   const pendingOutline = new Set();
+
+  // 不占世界锁地规划大纲（爽剧模式用）：模型调用在锁外跑，玩家可以照常玩；写回时才进锁，
+  // 而且只在这期间还没有大纲时写入 outline / chapter 两个字段，不碰别的进度。
+  function planOutlineDetached(worldId) {
+    if (pendingOutline.has(worldId)) return;
+    pendingOutline.add(worldId);
+    (async () => {
+      const st = loadState(worldId);
+      if (!st || st.awaitingRebirth || outlineMod.normalizeOutline(st.outline)) return;
+      let events = [];
+      try { events = store.readEvents(dataDir, worldId); } catch (_) { events = []; }
+      const draft = JSON.parse(JSON.stringify(st));
+      if (!(await ensureOutlineOnState(draft, events, []))) return;
+      await store.withWorldLock(worldId, async () => {
+        const cur = loadState(worldId);
+        if (!cur || outlineMod.normalizeOutline(cur.outline)) return;
+        cur.outline = draft.outline;
+        if (!cur.chapter || !Number.isSafeInteger(cur.chapter.index)) cur.chapter = outlineMod.freshChapter((cur.turn || 0) + 1);
+        store.saveWorld(dataDir, cur);
+      });
+    })().catch(() => {}).finally(() => pendingOutline.delete(worldId));
+  }
 
   // 老世界补题材：世界锁内读状态，已有合法 genre 直接返回；
   // 否则用一次很短的 LLM 调用（只给 bible.title / tone / rules 前 3 条）判断并保存，
@@ -816,7 +862,9 @@ function createGame(cfg, dataDir) {
     if (!state) throw httpError(404, '世界不存在或已被移入回收站');
     // 叙事 v3：老世界还没有隐藏大纲时，进世界就在后台规划（排在世界锁里），玩家读前文的工夫
     // 大纲多半已经好了，第一回合不用再等。失败无妨，第一回合会再试。
-    if (cfg.NARRATIVE_STYLE === 'v3' && !outlineMod.normalizeOutline(state.outline) && !pendingOutline.has(worldId)
+    if (shuangMod.isShuang(state)) {
+      if (!outlineMod.normalizeOutline(state.outline)) planOutlineDetached(worldId);
+    } else if (cfg.NARRATIVE_STYLE === 'v3' && !outlineMod.normalizeOutline(state.outline) && !pendingOutline.has(worldId)
       && !state.awaitingRebirth) {
       pendingOutline.add(worldId);
       store.withWorldLock(worldId, async () => {
@@ -876,6 +924,7 @@ function createGame(cfg, dataDir) {
         if (Array.isArray(state.stats) && state.stats.length) {
           return engine.publicStats(state.stats);
         }
+        if (shuangMod.isShuang(state)) return []; // 爽剧模式不设计专属状态（看系统面板）
         let spec = null;
         try {
           const rp = await callParsed(
@@ -1084,7 +1133,7 @@ function createGame(cfg, dataDir) {
       // 叙事 v3：先按五段任务书写纯正文（流式），再从正文里记账，最后照旧交给引擎结算。
       let writingPref = 'fine';
       try { writingPref = prefs.getPrefs(dataDir, context.currentPlayerId() || 'host').writing; } catch (_) { writingPref = 'fine'; }
-      if (cfg.NARRATIVE_STYLE === 'v3' && writingPref !== 'classic') {
+      if (shuangMod.isShuang(state) || (cfg.NARRATIVE_STYLE === 'v3' && writingPref !== 'classic')) {
         return takeStoryTurn(worldId, state, action, timeSkip, onDelta, hooks || {});
       }
       const rng = Math.random;
@@ -1362,7 +1411,12 @@ function createGame(cfg, dataDir) {
     const playerId = context.currentPlayerId() || 'host';
     let events = [];
     try { events = store.readEvents(dataDir, worldId); } catch (_) { events = []; }
-    await ensureOutlineOnState(state, events, usages);
+    // 爽剧模式不为大纲等待：没有就后台规划，这一集先按导演节拍写。
+    if (shuangMod.isShuang(state)) {
+      if (!outlineMod.normalizeOutline(state.outline)) planOutlineDetached(worldId);
+    } else {
+      await ensureOutlineOnState(state, events, usages);
+    }
     if (!state.chapter || !Number.isSafeInteger(state.chapter.index)) {
       state.chapter = outlineMod.freshChapter((state.turn || 0) + 1);
     }
@@ -1375,6 +1429,9 @@ function createGame(cfg, dataDir) {
     const adultPrompt = adultMode.isAdultWorld(state) || prefs.adultModeOn(dataDir, context.currentPlayerId());
     let mode = 'fine';
     try { mode = prefs.getPrefs(dataDir, playerId).writing; } catch (_) { mode = 'fine'; }
+    const isShuang = shuangMod.isShuang(state);
+    // 爽剧模式要的是快：默认不思考直接写（SHUANG_WRITING 可改成 fine / deep）。
+    if (isShuang) mode = writingMode.MODES[cfg.SHUANG_WRITING] ? cfg.SHUANG_WRITING : 'fast';
     const wc = writingMode.writingCall(cfg, mode);
     const dueThreads = dueThreadsOf(state);
     const statNames = (Array.isArray(state.stats) ? state.stats : [])
@@ -1392,7 +1449,7 @@ function createGame(cfg, dataDir) {
         action, history, card, chapterTurn, adult: adultPrompt,
         timeSkip: timeSkip || undefined, plan, dueThreads,
       }),
-      mock: { action, turn: nextTurn },
+      mock: { action, turn: nextTurn, shuang: isShuang },
     }, onDelta);
     usages.push(sr.usage);
     const prose = cleanProse(sr.content);
@@ -1407,7 +1464,7 @@ function createGame(cfg, dataDir) {
       const lp = await callParsed(
         llm.PURPOSES.LEDGER, lc.model,
         prompts.buildLedgerMessages(state, { action, prose, card, chapterTurn, timeSkip: timeSkip || undefined, plan }),
-        { turn: nextTurn, action, statNames, needEvent: plan.opening, needSettlement: plan.settling, timeSkip: timeSkip || undefined },
+        { turn: nextTurn, action, statNames, needEvent: plan.opening, needSettlement: plan.settling, timeSkip: timeSkip || undefined, shuang: isShuang },
         usages, { extraBody: lc.extraBody },
       );
       ledger = lp.parsed;
@@ -1433,8 +1490,9 @@ function createGame(cfg, dataDir) {
     const clockEnd = timeSkip ? null : clockEndOf(state.clock, ledger.clock_end);
     const proposal = {
       narration: prose,
-      state_diff: ledger.state_diff,
-      stats_diff: ledger.stats_diff,
+      // 爽剧模式：主角强弱只看系统面板，不动六项基础属性和专属状态（也就不会「体魄归零」）。
+      state_diff: isShuang ? undefined : ledger.state_diff,
+      stats_diff: isShuang ? undefined : ledger.stats_diff,
       items_add: ledger.items_add,
       items_remove: ledger.items_remove,
       items_info: ledger.items_info,
@@ -1467,7 +1525,8 @@ function createGame(cfg, dataDir) {
     const resolved = engine.resolveTurn(state, data, { rng, now, storyMode: true });
     if (resolved.invalid) throw httpError(422, resolved.error || '本回合无效，请重试');
 
-    const npcExtractionInfo = await npcExtraction.completeMemory(
+    // 爽剧模式不做人物补档（每集多等六七秒，不值）：人物档案只收记账顺手给的。
+    const npcExtractionInfo = isShuang ? null : await npcExtraction.completeMemory(
       client, turnModel, state, resolved, action, usages,
     );
 
@@ -1502,6 +1561,15 @@ function createGame(cfg, dataDir) {
     }
     finalState.markMeta = markMeta;
     applyXianxiaLedger(state, finalState, ledger, !!resolved.result.death);
+    // 爽剧模式：系统面板入账（引擎按正文里的系统提示结算，战力由面板算出来）。
+    let shuangGains = null;
+    if (isShuang && !resolved.result.death) {
+      const dayBefore = state.clock && state.clock.day;
+      const dayAfter = clockEnd ? clockEnd.clock.day : (finalState.clock && finalState.clock.day);
+      const sr2 = shuangMod.applyLedger(state.shuang, ledger.sys, { turn: nextTurn, timeSkip: !!timeSkip, dayChanged: dayAfter !== dayBefore, chars: prose.length });
+      finalState.shuang = sr2.shuang;
+      shuangGains = sr2.gains;
+    }
     // 记账给了正文结尾的时段：时钟按它落（引擎一回合最多推两个时段，跨一夜会落不准）。
     if (clockEnd && !resolved.result.death) finalState.clock = clockEnd.clock;
 
@@ -1510,7 +1578,8 @@ function createGame(cfg, dataDir) {
     // 一章写完（记账判定收章，或本章已写满 7 节）：排在本回合之后、下一回合之前收章并规划下一章。
     // 不 await：玩家先拿到本回合结果；同一世界的下一回合会在锁里排在收章后面。
     if (!finalState.awaitingRebirth && (finalState.chapter.pendingClose || finalState.chapter.turns >= 7)) {
-      store.withWorldLock(worldId, () => closeChapter(worldId)).catch(() => {});
+      if (isShuang) setImmediate(() => closeChapterDetached(worldId));
+      else store.withWorldLock(worldId, () => closeChapter(worldId)).catch(() => {});
     }
 
     const usageAgg = { prompt_tokens: 0, completion_tokens: 0 };
@@ -1540,7 +1609,8 @@ function createGame(cfg, dataDir) {
       voice_hints: resolved.result.voice_hints || [],
       adult: resolved.result.adult === true,
       ...(resolved.result.timeSkip ? { timeSkip: resolved.result.timeSkip } : {}),
-      story: { style: 'v3', writing: wc.mode, model: wc.model, ledger_failed: ledgerFailed },
+      story: { style: isShuang ? 'shuang' : 'v3', writing: wc.mode, model: wc.model, ledger_failed: ledgerFailed },
+      ...(shuangGains ? { shuang: shuangGains } : {}),
       chapter: { index: chapterIndex, title: (card && card.title) || '' },
       ledger_chapter: ledgerChapter,
       usage: usageAgg,
@@ -1560,6 +1630,7 @@ function createGame(cfg, dataDir) {
 
     const result = engine.toPublicTurnResult(resolved.result, finalState);
     result.badges = badgesFromApplied(resolved.result.applied, resolved.result.stats_drains);
+    if (shuangGains) result.shuang = shuangGains;
     if (result.state) withUndoFlag(result.state, finalState, worldId);
     return result;
   }
@@ -1572,55 +1643,106 @@ function createGame(cfg, dataDir) {
       const state = loadState(worldId);
       if (!state || !state.chapter || state.awaitingRebirth) return;
       if (!(state.chapter.pendingClose || state.chapter.turns >= 7)) return;
-      const usages = [];
-      const idx = state.chapter.index;
-      const card = outlineMod.currentCard(state);
-      const events = store.readEvents(dataDir, worldId);
-      const records = visibleEventRecords(events).filter((e) => e && e.type !== 'undo'
-        && Number(e.life) === Number(state.life) && typeof e.narration === 'string' && e.narration
-        && e.turn >= state.chapter.startTurn && e.turn <= state.turn);
-      let close = null;
-      try {
-        const lc = writingMode.ledgerCall(cfg);
-        const cp = await callParsed(llm.PURPOSES.CHAPTER_CLOSE, lc.model,
-          prompts.buildChapterCloseMessages(state, records, card), { index: idx }, usages, { extraBody: lc.extraBody });
-        close = cp.parsed;
-      } catch (_) { close = null; }
-      const title = (close && typeof close.title === 'string' && close.title.trim()) ? close.title.trim().slice(0, 10)
-        : ((card && card.title) || ('第' + idx + '章'));
-      const entry = {
-        index: idx,
-        title,
-        fromTurn: state.chapter.startTurn,
-        toTurn: state.turn,
-        summary: close && typeof close.summary === 'string' ? close.summary.trim().slice(0, 400) : '',
-        bridge: close && typeof close.bridge === 'string' ? close.bridge.trim().slice(0, 40) : '',
-      };
-      state.chapters = (Array.isArray(state.chapters) ? state.chapters : []).filter((c) => c && c.index !== idx).concat([entry]);
-      // 规划下一章。
-      let nextCard = null;
-      try {
-        const wc = writingMode.writingCall(cfg, 'fine');
-        const np = await callParsed(llm.PURPOSES.CHAPTER_PLAN, wc.model,
-          prompts.buildNextChapterMessages(state, { recentRecords: records.slice(-2), dueThreads: dueThreadsOf(state) }),
-          { index: idx + 1 }, usages, { extraBody: wc.extraBody });
-        nextCard = outlineMod.normalizeChapterCard(np.parsed, idx + 1);
-      } catch (_) { nextCard = null; }
-      const outline = state.outline && typeof state.outline === 'object' ? state.outline : { chapters: [] };
-      const chapters = Array.isArray(outline.chapters) ? outline.chapters.slice() : [];
-      if (!nextCard) {
-        nextCard = chapters.find((c) => c && c.index === idx + 1)
-          || { index: idx + 1, title: '第' + (idx + 1) + '章', goal: '顺着眼下的局面继续', start: entry.bridge || '', beats: [], end: '', question: '', avoid: [] };
-      }
-      const pos = chapters.findIndex((c) => c && c.index === idx + 1);
-      if (pos >= 0) chapters[pos] = nextCard; else chapters.push(nextCard);
-      outline.chapters = chapters;
-      state.outline = outline;
-      state.chapter = { index: idx + 1, startTurn: state.turn + 1, turns: 0 };
+      const plan = await planChapterClose(worldId, state);
+      applyChapterClose(state, plan);
       store.saveWorld(dataDir, state);
     } catch (_) {
       // 收章失败不影响玩家：下一回合还是当前章，满 7 节会再试。
     }
+  }
+
+  // 收章要调两次模型（章摘要 + 下一章章卡），只读 state，不改它。返回 { idx, closedTurn, entry, nextCard }。
+  async function planChapterClose(worldId, state) {
+    const usages = [];
+    const idx = state.chapter.index;
+    const card = outlineMod.currentCard(state);
+    const events = store.readEvents(dataDir, worldId);
+    const records = visibleEventRecords(events).filter((e) => e && e.type !== 'undo'
+      && Number(e.life) === Number(state.life) && typeof e.narration === 'string' && e.narration
+      && e.turn >= state.chapter.startTurn && e.turn <= state.turn);
+    let close = null;
+    try {
+      const lc = writingMode.ledgerCall(cfg);
+      const cp = await callParsed(llm.PURPOSES.CHAPTER_CLOSE, lc.model,
+        prompts.buildChapterCloseMessages(state, records, card), { index: idx }, usages, { extraBody: lc.extraBody });
+      close = cp.parsed;
+    } catch (_) { close = null; }
+    const title = (close && typeof close.title === 'string' && close.title.trim()) ? close.title.trim().slice(0, 10)
+      : ((card && card.title) || ('第' + idx + '章'));
+    const entry = {
+      index: idx,
+      title,
+      fromTurn: state.chapter.startTurn,
+      toTurn: state.turn,
+      summary: close && typeof close.summary === 'string' ? close.summary.trim().slice(0, 400) : '',
+      bridge: close && typeof close.bridge === 'string' ? close.bridge.trim().slice(0, 40) : '',
+    };
+    // 规划下一章（要看到刚写好的这一章摘要）。
+    const draft = JSON.parse(JSON.stringify(state));
+    draft.chapters = (Array.isArray(draft.chapters) ? draft.chapters : []).filter((c) => c && c.index !== idx).concat([entry]);
+    let nextCard = null;
+    try {
+      const wc = writingMode.writingCall(cfg, 'fine');
+      const np = await callParsed(llm.PURPOSES.CHAPTER_PLAN, wc.model,
+        prompts.buildNextChapterMessages(draft, { recentRecords: records.slice(-2), dueThreads: dueThreadsOf(draft) }),
+        { index: idx + 1 }, usages, { extraBody: wc.extraBody });
+      nextCard = outlineMod.normalizeChapterCard(np.parsed, idx + 1);
+    } catch (_) { nextCard = null; }
+    // lastTs：这一章最后一条正文记录的时间戳，写回前用它确认玩家没有撤回重写过这一集。
+    const last = records.length ? records[records.length - 1] : null;
+    return { idx, closedTurn: state.turn, entry, nextCard, lastTs: last ? last.ts : null };
+  }
+
+  // 把收章结果写进 state（调用方持有世界锁并负责保存）。state 可以比规划时多走了几回合（爽剧模式后台收章）：
+  // 这几回合的事件记录已经标了旧章，所以新的一章从它们之后开始，章节回顾的范围也跟着延到这里。
+  function applyChapterClose(state, plan) {
+    const idx = plan.idx;
+    const entry = Object.assign({}, plan.entry, { toTurn: Math.max(plan.closedTurn, Number(state.turn) || 0) });
+    // 爽剧模式：章末战报（这一章战力涨了多少、清算了谁），并记下新一章的起点。
+    if (shuangMod.isShuang(state)) {
+      const cr = shuangMod.chapterReport(state.shuang, entry);
+      entry.report = cr.report;
+      state.shuang = cr.shuang;
+    }
+    state.chapters = (Array.isArray(state.chapters) ? state.chapters : []).filter((c) => c && c.index !== idx).concat([entry]);
+    const outline = state.outline && typeof state.outline === 'object' ? state.outline : { chapters: [] };
+    const chapters = Array.isArray(outline.chapters) ? outline.chapters.slice() : [];
+    let nextCard = plan.nextCard;
+    if (!nextCard) {
+      nextCard = chapters.find((c) => c && c.index === idx + 1)
+        || { index: idx + 1, title: '第' + (idx + 1) + '章', goal: '顺着眼下的局面继续', start: entry.bridge || '', beats: [], end: '', question: '', avoid: [] };
+    }
+    const pos = chapters.findIndex((c) => c && c.index === idx + 1);
+    if (pos >= 0) chapters[pos] = nextCard; else chapters.push(nextCard);
+    outline.chapters = chapters;
+    state.outline = outline;
+    state.chapter = { index: idx + 1, startTurn: entry.toTurn + 1, turns: 0 };
+  }
+
+  // 爽剧模式的收章不占世界锁（模型调用要二十多秒，不能让玩家的下一集等着）：
+  // 在锁外规划，写回时才进锁；这期间玩家多走的回合算进新的一章。撤回到收章之前的回合会回到旧章，之后再收一次。
+  const pendingChapterClose = new Set();
+  function closeChapterDetached(worldId) {
+    if (pendingChapterClose.has(worldId)) return;
+    pendingChapterClose.add(worldId);
+    (async () => {
+      const snap = loadState(worldId);
+      if (!snap || !snap.chapter || snap.awaitingRebirth) return;
+      if (!(snap.chapter.pendingClose || snap.chapter.turns >= 7)) return;
+      const plan = await planChapterClose(worldId, snap);
+      await store.withWorldLock(worldId, async () => {
+        const cur = loadState(worldId);
+        if (!cur || !cur.chapter || cur.awaitingRebirth) return;
+        if (cur.chapter.index !== plan.idx || Number(cur.life) !== Number(snap.life) || (Number(cur.turn) || 0) < plan.closedTurn) return;
+        // 规划期间玩家撤回并重写了收章的那一集：这份摘要和章卡是照被丢掉的正文写的，作废（满 7 集会再收一次）。
+        const evNow = visibleEventRecords(store.readEvents(dataDir, worldId))
+          .filter((e) => e && Number(e.life) === Number(snap.life) && e.turn === plan.closedTurn && typeof e.narration === 'string' && e.narration);
+        const lastNow = evNow.length ? evNow[evNow.length - 1] : null;
+        if (!lastNow || lastNow.ts !== plan.lastTs) return;
+        applyChapterClose(cur, plan);
+        store.saveWorld(dataDir, cur);
+      });
+    })().catch(() => {}).finally(() => pendingChapterClose.delete(worldId));
   }
 
   // 选出身：只在第 0 回合、还没选过时允许；属性按出身重新分配，多带一件起始物品。

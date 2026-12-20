@@ -1,0 +1,369 @@
+'use strict';
+
+// 爽剧模式（末世 + 系统）：纯函数（面板、导演、记账入账、公开视图）+ 模拟模型下的整条回合链路。
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const vm = require('node:vm');
+const env = require('../src/env.js');
+const llm = require('../src/llm.js');
+const game = require('../src/game.js');
+const engine = require('../src/engine.js');
+const prompts = require('../src/prompts.js');
+const store = require('../src/store.js');
+const shuang = require('../src/shuang.js');
+
+function tmpDir(t) {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'aigame-shuang-'));
+  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  return d;
+}
+
+function makeGame(t) {
+  const tmp = tmpDir(t);
+  const keys = { LLM_MOCK: '1', DATA_DIR: tmp, LLM_API_KEY: 'sk-SH', NARRATIVE_STYLE: 'v3', IMAGE_PROVIDER: 'off' };
+  const saved = {};
+  for (const k of Object.keys(keys)) { saved[k] = process.env[k]; process.env[k] = keys[k]; }
+  t.after(() => { for (const k of Object.keys(saved)) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; } });
+  const cfg = env.getConfig();
+  const dataDir = env.resolveDataDir(cfg);
+  const calls = [];
+  const orig = llm.createClient;
+  llm.createClient = function (...args) {
+    const c = orig.apply(this, args);
+    const realComplete = c.complete;
+    const realStream = c.completeStream;
+    c.complete = (o) => { calls.push({ kind: 'complete', o }); return realComplete.call(c, o); };
+    c.completeStream = (o, d) => { calls.push({ kind: 'stream', o }); return realStream.call(c, o, d); };
+    return c;
+  };
+  const g = game.createGame(cfg, dataDir);
+  llm.createClient = orig;
+  return { g, dataDir, calls, cfg };
+}
+
+function fresh(raw) {
+  return shuang.initShuang(raw || {
+    system: { name: '末日仓储系统', persona: '冷冰冰', core: '收纳越多越强', currency: '生存点' },
+    enemies: [{ name: '周倩', role: '前女友', grudge: '把你推出门外', tier: 1 }, { name: '秦岳', role: '幕后', grudge: '清空全城', tier: 3 }],
+    doom: { name: '全球冰封', timeline: [{ day: 9, event: '断电' }, { day: 7, event: '寒潮降临' }] },
+    first_task: { title: '第一桶金', goal: '囤货', reward: '体质 +3' },
+    skills: [{ name: '初级格斗', grade: 'f', desc: '出手更快' }],
+  }, { opener: 'cold' });
+}
+
+// ---- 纯函数 ----
+test('初始面板：属性各 10、战力从 100 起、清算名单和时间表消毒排序', () => {
+  const sh = fresh();
+  assert.equal(sh.v, 1);
+  assert.deepEqual(sh.attrs, { 力量: 10, 敏捷: 10, 体质: 10, 精神: 10 });
+  assert.equal(sh.skills[0].grade, 'F');
+  assert.equal(shuang.powerOf(sh), 100 + 2 * 10); // 开局技能 F 级 +20
+  assert.equal(shuang.powerOf(shuang.initShuang({}, {})), 100);
+  assert.deepEqual(sh.doom.timeline.map((x) => x.day), [7, 9]);
+  assert.equal(sh.enemies.length, 2);
+  assert.equal(sh.enemies[0].status, 'open');
+  assert.equal(sh.tasks[0].title, '第一桶金');
+  // 模型什么都没给也能开局
+  const bare = shuang.initShuang(null, {});
+  assert.ok(bare.system.name && bare.system.currency);
+  assert.equal(bare.opener, 'custom');
+});
+
+test('记账入账：面板数值以正文为准，只涨不跌，战力跟着涨', () => {
+  const sh = fresh();
+  const r = shuang.applyLedger(sh, {
+    beat: 'faceslap', thrill: 2, crowd: '哥，刚才是我嘴贱', hook: '周倩找上门',
+    panel: { level: 2, exp: 30, attrs: { 力量: 15, 敏捷: 9, 体质: 12, 精神: 10 }, points: 80 },
+    tasks_done: ['第一桶金'], tasks_add: [{ title: '立威', goal: '让他们闭嘴', reward: '敏捷 +3' }],
+    enemy_hits: [{ name: '周倩', how: '打脸', note: '当众改口' }],
+    stock: [{ name: '粮食', qty: '约 5 吨' }],
+    base: { name: '顶楼安全屋', level_up: true, facilities_add: ['防爆门'] },
+    choices: [{ tone: '狠', text: '开门让她滚' }, { tone: '阴', text: '装不在家' }, { tone: '稳', text: '继续扫货' }],
+  }, { turn: 1 });
+  const s2 = r.shuang;
+  assert.equal(s2.level, 2);
+  assert.equal(s2.exp, 30);
+  assert.deepEqual(s2.attrs, { 力量: 15, 敏捷: 13, 体质: 13, 精神: 13 }); // 不许跌；升一级每项至少 +3
+  assert.equal(s2.points, 80);
+  assert.deepEqual(r.gains.attrs, { 力量: 5, 敏捷: 3, 体质: 3, 精神: 3 });
+  assert.deepEqual(r.gains.levelUp, { from: 1, to: 2 });
+  assert.equal(r.gains.tasksDone[0].title, '第一桶金');
+  assert.equal(s2.tasks.length, 1);
+  assert.equal(s2.tasks[0].title, '立威');
+  assert.equal(s2.enemies[0].status, 'hit');
+  assert.equal(s2.enemies[0].hits, 1);
+  assert.equal(s2.base.level, 2);
+  assert.deepEqual(s2.base.facilities, ['防爆门']);
+  assert.equal(s2.choices.length, 3);
+  assert.equal(s2.moments.length, 1);
+  assert.equal(r.gains.beatName, '打脸');
+  assert.ok(r.gains.power.to > r.gains.power.from);
+  assert.equal(r.gains.power.to, shuang.powerOf(s2));
+  // 原对象不被改
+  assert.equal(sh.level, 1);
+  assert.equal(sh.tasks[0].title, '第一桶金');
+});
+
+test('记账入账：离谱数值被约束，空记账也不坏', () => {
+  const sh = fresh();
+  const r = shuang.applyLedger(sh, { panel: { level: 50, attrs: { 力量: 99999 }, points: -5 }, beat: 'nope', thrill: 9 }, { turn: 3 });
+  assert.equal(r.shuang.level, 3); // 一集最多升 2 级
+  assert.ok(r.shuang.attrs['力量'] <= 10 + 20);
+  assert.equal(r.shuang.points, 0);
+  assert.equal(r.gains.beat, '');
+  assert.equal(r.gains.thrill, 3); // 连升两级算大爽点
+  assert.ok(shuang.applyLedger(sh, { beat: 'nope', thrill: 9 }, { turn: 3 }).gains.thrill <= 1); // 没有合法爽点类型时最多 1
+  const e = shuang.applyLedger(sh, undefined, { turn: 1 });
+  assert.equal(e.shuang.level, 1);
+  assert.ok(e.gains.exp > 0); // 正文没写经验时由引擎给
+  assert.equal(e.shuang.director.since, 1);
+  // 清算：状态到 done 就不再回退
+  const k = shuang.applyLedger(sh, { enemy_hits: [{ name: '周倩', how: '清算', note: '跪了' }], beat: 'revenge', thrill: 3 }, { turn: 4 });
+  assert.equal(k.shuang.enemies[0].status, 'done');
+  assert.equal(shuang.applyLedger(sh, { enemy_hits: [{ name: '周倩', how: '清算' }], beat: 'revenge', thrill: 1 }, { turn: 4 }).gains.thrill, 3);
+  const k2 = shuang.applyLedger(k.shuang, { enemy_hits: [{ name: '周倩', how: '打脸' }] }, { turn: 5 });
+  assert.equal(k2.shuang.enemies[0].status, 'done');
+  assert.equal(k.shuang.director.bigSince, 0);
+});
+
+test('没还的账：记下来，下一集提醒；对方吃了瘪就销账', () => {
+  const sh = fresh();
+  const a = shuang.applyLedger(sh, { slights: [{ who: '周倩', what: '当众笑你穷' }] }, { turn: 1 });
+  assert.equal(a.shuang.director.slights.length, 1);
+  const brief = shuang.directorBrief({ shuang: a.shuang, turn: 1, clock: { day: 1 } }, { nextTurn: 2 });
+  assert.ok(brief.beats.some((x) => x.includes('周倩') && x.includes('憋屈不能过两集')));
+  const b = shuang.applyLedger(a.shuang, { enemy_hits: [{ name: '周倩', how: '打脸' }], beat: 'faceslap', thrill: 2 }, { turn: 2 });
+  assert.equal(b.shuang.director.slights.length, 0);
+});
+
+test('导演节拍：玩家行动优先、开局显威、经验满了升级、爽点不重复、灾变倒计时、结尾钩子', () => {
+  const sh = fresh();
+  const state = { shuang: sh, turn: 0, clock: { day: 6 } };
+  const b1 = shuang.directorBrief(state, { nextTurn: 1 });
+  assert.ok(b1.beats[0].includes('读者的行动永远先写'));
+  assert.ok(b1.beats.some((x) => x.includes('第一集')));
+  assert.ok(b1.doom.includes('第 7 天') && b1.doom.includes('还有 1 天'));
+  assert.ok(b1.ending.includes('钩子'));
+  assert.ok(b1.panel.includes('Lv.1') && b1.panel.includes('力量 10'));
+  assert.ok(b1.enemies.includes('周倩'));
+  assert.ok(b1.tropes.includes('扫货'));
+  // 经验满
+  const full = JSON.parse(JSON.stringify(sh));
+  full.exp = shuang.expNeed(1);
+  full.director.recent = ['faceslap', 'crush'];
+  const b2 = shuang.directorBrief({ shuang: full, turn: 4, clock: { day: 7 } }, { nextTurn: 5 });
+  assert.ok(b2.beats.some((x) => x.includes('升到 Lv.2')));
+  assert.ok(b2.doom.includes('就在今天'));
+  const menu = b2.beats.find((x) => x.includes('这一集的爽点'));
+  assert.ok(menu.includes('最近用过的是：打脸、碾压'));
+  assert.ok(!/· 「打脸」|· 「碾压」/.test(menu));
+  // 没有任务时提醒发任务
+  const noTask = JSON.parse(JSON.stringify(sh));
+  noTask.tasks = [];
+  assert.ok(shuang.directorBrief({ shuang: noTask, turn: 1, clock: { day: 1 } }, { nextTurn: 2 }).beats.some((x) => x.includes('没有系统任务')));
+  // 久没大爽点
+  const dry = JSON.parse(JSON.stringify(sh));
+  dry.director.bigSince = 4;
+  assert.ok(shuang.directorBrief({ shuang: dry, turn: 6, clock: { day: 2 } }, { nextTurn: 7 }).beats.some((x) => x.includes('没有大爽点')));
+});
+
+test('公开视图：有面板，没有导演账本；还没到的灾变只露最近一个', () => {
+  const sh = fresh();
+  sh.director.slights = [{ who: '周倩', what: 'x', turn: 1 }];
+  const pub = engine.toPublicState({ id: 'w1', turn: 0, life: 1, character: { attrs: {} }, clock: { day: 1, period: '清晨' }, shuang: sh, outline: { chapters: [] } });
+  assert.equal(pub.shuang.v, 1);
+  assert.equal(pub.shuang.director, undefined);
+  assert.equal(pub.shuang.power, shuang.powerOf(sh));
+  assert.equal(pub.shuang.expNeed, 100);
+  assert.deepEqual(pub.shuang.doom.timeline, [{ day: 7, event: '寒潮降临', past: false }]);
+  assert.equal(JSON.stringify(pub).includes('slights'), false);
+  // 普通世界不带 shuang
+  const plain = engine.toPublicState({ id: 'w2', turn: 0, life: 1, character: { attrs: {} } });
+  assert.equal('shuang' in plain, false);
+});
+
+test('提示词：写手任务书带面板、清算名单、节拍和钩子；记账带 sys 规则；普通世界不受影响', () => {
+  const state = {
+    turn: 2, life: 1, genre: 'game', clock: { day: 1, period: '清晨' }, location: '天誉小区',
+    character: { name: '陆沉', attrs: {}, items: [] }, npcAttitude: {}, threads: [], facts: [],
+    bible: { title: '全球冰封', rules: ['系统只有宿主看得见'], npcs: [{ name: '周倩', voice: '软刀子' }], start: { situation: '开场' } },
+    shuang: fresh(),
+  };
+  const msgs = prompts.buildWriterMessages(state, { action: '开门让她滚', history: { text: '前情' }, chapterTurn: 3 });
+  assert.ok(msgs[0].content.includes('爽') && msgs[0].content.includes('【叮！'));
+  assert.ok(!msgs[0].content.includes('连载小说《')); // 没走普通 v3 的 system
+  const user = msgs[1].content;
+  for (const k of ['读者这回合的行动：开门让她滚', '第 3 集', '清算名单', '周倩', '末日仓储系统', '这一集的节拍', '收在哪里', 'Lv.1']) assert.ok(user.includes(k), k);
+  const ledger = prompts.buildLedgerMessages(state, { action: 'x', prose: '正文' });
+  assert.ok(ledger[0].content.includes('"sys"') && ledger[0].content.includes('"panel"') && ledger[0].content.includes('choices'));
+  assert.ok(ledger[1].content.includes('系统面板与清算名单'));
+  const outline = prompts.buildOutlineMessages(state, {});
+  assert.ok(outline[0].content.includes('爽剧模式的大纲') && outline[1].content.includes('灾变'));
+  // 普通世界
+  const plain = Object.assign({}, state);
+  delete plain.shuang;
+  assert.ok(prompts.buildWriterMessages(plain, { action: 'x', history: { text: '' } })[0].content.includes('连载小说《'));
+  assert.equal(prompts.buildLedgerMessages(plain, { action: 'x', prose: 'y' })[0].content.includes('"sys"'), false);
+});
+
+test('开局预设：前端和后端一致，每个都有名场面素材', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'shuang.js'), 'utf8');
+  const sandbox = { window: {}, document: {}, localStorage: { getItem() { return null; }, setItem() {} } };
+  vm.runInNewContext(src + '\n;this.__S = Shuang;', sandbox);
+  const front = sandbox.__S.OPENERS;
+  assert.equal(front[front.length - 1].id, 'custom');
+  const ids = front.filter((o) => o.id !== 'custom').map((o) => o.id);
+  assert.deepEqual(Array.from(ids), shuang.OPENERS.map((o) => o.id));
+  for (const o of shuang.OPENERS) {
+    const f = front.find((x) => x.id === o.id);
+    assert.equal(f.title, o.title);
+    assert.equal(f.tag, o.tag);
+    assert.equal(f.blurb, o.blurb);
+    assert.ok(o.seed.length > 30 && o.tropes.length >= 5);
+  }
+  assert.equal(shuang.openerById('nope'), null);
+  assert.ok(shuang.tropesOf({ opener: 'custom' }).length >= 5);
+});
+
+test('JSON 解析：字符串里的裸换行和多余逗号能修好', () => {
+  assert.deepEqual(prompts.parseJson('{"a":"第一行\n【叮！】","b":[1,2,],}'), { a: '第一行\n【叮！】', b: [1, 2] });
+  assert.deepEqual(prompts.parseJson('{"a":"带\\"引号\\"的"}'), { a: '带"引号"的' });
+  assert.equal(prompts.parseJson('{"a":'), null);
+});
+
+test('记账入账的边角：null 不当 0、升级不带旧经验、没给选项就清空', () => {
+  const sh = fresh();
+  sh.points = 300;
+  sh.exp = 100;
+  sh.choices = [{ tone: '狠', text: '旧选项' }];
+  const r = shuang.applyLedger(sh, { panel: { level: 2, exp: 100, points: null, attrs: { 力量: '', 敏捷: '14' } } }, { turn: 2 });
+  assert.equal(r.shuang.points, 300);
+  assert.equal(r.shuang.level, 2);
+  assert.equal(r.shuang.exp, 0);
+  assert.equal(r.shuang.attrs['力量'], 13);
+  assert.equal(r.shuang.attrs['敏捷'], 14);
+  assert.deepEqual(r.shuang.choices, []);
+  // 升级后正文写了新一级的经验：照正文
+  const r2 = shuang.applyLedger(sh, { panel: { level: 2, exp: 30 } }, { turn: 2 });
+  assert.equal(r2.shuang.exp, 30);
+});
+
+test('任务：标题差几个字也能结算，太久没动的自动作废', () => {
+  const sh = fresh();
+  const a = shuang.applyLedger(sh, { tasks_done: ['完成第一桶金任务'] }, { turn: 1 });
+  assert.equal(a.gains.tasksDone.length, 1);
+  assert.equal(a.shuang.tasks.length, 0);
+  const b = shuang.applyLedger(sh, { tasks_add: [{ title: '立威', goal: 'x', reward: 'y' }] }, { turn: 3 });
+  assert.equal(b.shuang.tasks.length, 2);
+  const c = shuang.applyLedger(b.shuang, {}, { turn: 7 });
+  assert.deepEqual(c.shuang.tasks.map((x) => x.title), ['立威']); // 第 0 集发的「第一桶金」过期
+});
+
+test('导演：清算名单好几集没动就把下一个送上门（先弱后强），同一种爽点连用两集就点名换', () => {
+  const sh = fresh();
+  sh.director.enemySince = 2;
+  const b = shuang.directorBrief({ shuang: sh, turn: 3, clock: { day: 1 } }, { nextTurn: 4 });
+  assert.ok(b.ending.includes('【周倩】') && b.ending.includes('钩子优先让他出场'));
+  assert.ok(!b.ending.includes('秦岳')); // 第 3 层的先不动
+  sh.director.enemySince = 5;
+  sh.director.recent = ['crush', 'crush'];
+  const c = shuang.directorBrief({ shuang: sh, turn: 6, clock: { day: 1 } }, { nextTurn: 7 });
+  assert.ok(c.beats.some((x) => x.includes('清算名单已经 5 集') && x.includes('【周倩】')));
+  assert.ok(c.beats.some((x) => x.includes('最近两集的主爽点都是「碾压」')));
+  // 第 1、2 层都清完了才轮到第 3 层
+  sh.enemies[0].status = 'done';
+  const d = shuang.directorBrief({ shuang: sh, turn: 6, clock: { day: 1 } }, { nextTurn: 7 });
+  assert.ok(d.beats.some((x) => x.includes('【秦岳】')));
+});
+
+// ---- 整条链路（模拟模型） ----
+test('建世界：mode=shuang 用预设开局，带系统面板，不等大纲、不给出身、不设专属状态', async (t) => {
+  const { g, dataDir, calls } = makeGame(t);
+  const w = await g.buildWorld({ mode: 'shuang', opener: 'cold', name: '陆沉' });
+  assert.equal(w.shuang.v, 1);
+  assert.equal(w.shuang.opener, 'cold');
+  assert.equal(w.shuang.director, undefined);
+  assert.ok(w.shuang.enemies.length >= 3);
+  assert.deepEqual(w.stats, []);
+  assert.deepEqual(w.origins, []);
+  assert.equal(w.genre, 'game');
+  assert.equal(w.outline, undefined);
+  const worldCall = calls.find((c) => c.o.purpose === 'world');
+  assert.ok(worldCall.o.messages[0].content.includes('爽剧'));
+  assert.ok(worldCall.o.messages[1].content.includes('全球极寒末世'));
+  assert.equal(worldCall.o.extraBody.max_tokens, 8000);
+  assert.deepEqual(worldCall.o.extraBody.thinking, { type: 'disabled' });
+  // 大纲在后台规划：等它写回
+  await new Promise((r) => setTimeout(r, 80));
+  await store.withWorldLock(w.id, async () => {});
+  const st = store.loadWorld(dataDir, w.id);
+  assert.ok(st.shuang.director);
+  assert.ok(st.outline && st.outline.chapters.length >= 1);
+  // 列表带标记
+  assert.equal(g.listWorlds().find((x) => x.id === w.id).shuang, true);
+  // 自定义开局必须有一句话
+  await assert.rejects(() => g.buildWorld({ mode: 'shuang' }), /seed|世界观/);
+  const c = await g.buildWorld({ mode: 'shuang', seed: '全球高温，我有一台售货机' });
+  assert.equal(c.shuang.opener, 'custom');
+});
+
+test('回合：快写、系统入账、结算进结果和日志、可撤回；普通世界不带 shuang', async (t) => {
+  const { g, dataDir, calls } = makeGame(t);
+  const w = await g.buildWorld({ mode: 'shuang', opener: 'cold' });
+  calls.length = 0;
+  const r1 = await g.takeTurn(w.id, { action: '去扫货' }, () => {}, {});
+  const story = calls.find((c) => c.o.purpose === 'story');
+  assert.deepEqual(story.o.extraBody.thinking, { type: 'disabled' }); // 爽剧模式默认快写
+  assert.equal(calls.some((c) => c.o.purpose === 'npc_memory'), false);
+  assert.ok(r1.narration.includes('【叮！'));
+  assert.ok(r1.shuang && r1.shuang.power.to >= r1.shuang.power.from);
+  assert.equal(r1.shuang.turn, 1);
+  assert.equal(r1.state.shuang.choices.length, 3);
+  assert.equal(r1.state.shuang.last.turn, 1);
+  assert.equal(r1.state.character.alive, true);
+  const before = r1.state.shuang.power;
+  const r2 = await g.takeTurn(w.id, { action: r1.state.shuang.choices[0].text }, () => {}, {});
+  assert.ok(r2.state.shuang.power >= before);
+  assert.equal(r2.state.turn, 2);
+  // 六项基础属性不动（强弱只看系统面板）
+  assert.deepEqual(r2.state.character.attrs, w.character.attrs);
+  const log = g.getWorldLog(w.id, 10);
+  assert.equal(log.length, 2);
+  assert.equal(log[0].shuang.turn, 1);
+  const ev = store.readEvents(dataDir, w.id);
+  assert.equal(ev[ev.length - 1].story.style, 'shuang');
+  // 撤回：面板回到上一集
+  const u = await g.undoTurn(w.id);
+  assert.equal(u.turn, 1);
+  assert.equal(u.shuang.power, before);
+  // 普通世界（世界观不截断）
+  const longSeed = '雾里的旧港' + '很长'.repeat(200);
+  assert.equal((await g.buildWorld({ seed: longSeed })).seed, longSeed);
+  const n = await g.buildWorld({ seed: '雾里的旧港', name: '旅人' });
+  assert.equal('shuang' in n, false);
+  const rn = await g.takeTurn(n.id, { action: '看看' }, () => {}, {});
+  assert.equal('shuang' in rn, false);
+});
+
+test('收章不占世界锁：写满 7 集后换章，章摘要进公开状态', async (t) => {
+  const { g, dataDir } = makeGame(t);
+  const w = await g.buildWorld({ mode: 'shuang', opener: 'zombie' });
+  for (let i = 0; i < 7; i++) await g.takeTurn(w.id, { action: '清一层楼' }, () => {}, {});
+  await new Promise((r) => setTimeout(r, 120));
+  await store.withWorldLock(w.id, async () => {});
+  const st = store.loadWorld(dataDir, w.id);
+  assert.equal(st.chapter.index, 2);
+  assert.equal(st.chapters.length, 1);
+  assert.equal(st.chapters[0].toTurn, 7);
+  assert.equal(st.chapter.startTurn, 8);
+  const rep1 = st.chapters[0].report;
+  assert.ok(rep1 && rep1.powerTo >= rep1.powerFrom && rep1.levelTo >= 1);
+  assert.equal(st.shuang.chapterMark.power, rep1.powerTo);
+  // 章节回顾是公开的，战报也在里面
+  assert.ok((await g.getWorld(w.id)).chapters[0].report);
+  assert.equal(st.turn, 7);
+  assert.ok(st.shuang.level >= 2);
+});

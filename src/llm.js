@@ -266,7 +266,67 @@ function mockOrigins(m) {
   return list.slice(0, 3);
 }
 
+// 爽剧模式（末世 + 系统）的确定性假世界：带系统、清算名单和灾变时间表。
+function mockShuangWorld(m) {
+  return {
+    genre: 'game',
+    hero: { name: (m && m.name) || '陆沉', appearance: (m && m.appearance) || '黑色冲锋衣，眼神很冷', look: '二十多岁的男子，短发，黑色冲锋衣', voice: '话少，句句带刺' },
+    bible: {
+      title: '全球冰封：我的仓库无限大',
+      tone: '冷硬、痛快，恩怨当场清',
+      rules: ['极寒之下没有物资就是死', '系统只有宿主看得见', '秩序崩塌后拳头说话'],
+      places: [
+        { name: '天誉小区', desc: '主角住的老小区，十八层的顶楼是他的房子' },
+        { name: '恒隆仓储超市', desc: '城东最大的仓储超市，末日前还在打折' },
+        { name: '物业地下室', desc: '后来被赵坤一伙占下的据点' },
+      ],
+      factions: [
+        { name: '赵坤的巡逻队', desc: '物业保安凑成的团伙，靠抢邻居过活', stance: '敌对' },
+        { name: '小区幸存者', desc: '各扫门前雪的住户', stance: '观望' },
+      ],
+      npcs: [
+        { name: '周倩', role: '前女友', desc: '嫌贫爱富，说话带笑', look: '二十多岁的女人，卷发，米色大衣', want: '找个能养她的靠山', voice: '软刀子，句句带笑' },
+        { name: '刘凯', role: '同事', desc: '抢功成性，当面一套背后一套', look: '三十岁的男人，油头，西装', want: '踩着别人往上爬', voice: '打官腔，爱拍肩膀' },
+        { name: '赵坤', role: '物业保安队长', desc: '欺软怕硬，手里有钢管', look: '四十岁的壮汉，光头，保安制服', want: '当小区的土皇帝', voice: '粗声大气，开口就骂' },
+        { name: '秦岳', role: '幕后的人', desc: '灾变前就开始囤枪的地产老板', look: '五十岁的男人，灰白头发，皮大衣', want: '吞下整座城的物资', voice: '慢条斯理，从不提高声音' },
+        { name: '林小满', role: '邻居', desc: '话不多的退伍护士，被人看轻', look: '二十多岁的女人，马尾，军绿棉衣', want: '护住年迈的外婆', voice: '短句，先说结论' },
+      ],
+      start: {
+        place: '天誉小区',
+        period: '清晨',
+        situation: '上一世，周倩笑着把你推出门外，刘凯拎走了你最后一箱罐头，你冻死在楼道里。\n\n再睁眼，你回到了冰封降临前七天。\n\n【叮！末日仓储系统绑定成功】\n【新手礼包已发放：无限仓库（时间静止）、初级格斗】\n\n手机在震，是周倩发来的消息。你看了一眼余额，站起身。',
+        items: ['旧手机', '银行卡'],
+        items_info: { '旧手机': { desc: '屏幕裂了一道的旧手机。', type: '杂物' }, '银行卡': { desc: '里面是你全部的积蓄。', type: '杂物' } },
+        facts: ['全球冰封在七天后降临', '系统仓库里时间静止'],
+      },
+      prologue: {
+        world: '七天后，一场席卷全球的寒潮会让气温骤降到零下七十度，城市断水断电，秩序在一个月内崩塌。',
+        me: '你是陆沉，上一世被前女友和同事夺走物资、冻死在楼道里。这一世你带着记忆回到七天前，脑中多了一个无限大的仓库。',
+        goal: '活下去，囤够物资，把安全屋建起来——再让那些人一个个付出代价。',
+        now: '系统刚刚绑定，新手礼包到手。离冰封还有七天，你该立刻开始囤货。',
+      },
+      eventThemes: ['寒潮加剧', '断水断电', '邻居抢粮', '外来团伙', '救援骗局', '变异兽出没'],
+      stats: [],
+    },
+    apex: { title: '冰原之主', hint: '城东的灯火', condition: { attrs: { 声望: 6 } }, achievedAt: null },
+    shuang: {
+      system: { name: '末日仓储系统', persona: '冷冰冰的机械音，偶尔毒舌', core: '收纳的物资越多，仓库和安全屋等级越高；完成任务开宝箱', currency: '生存点' },
+      skills: [{ name: '初级格斗', grade: 'F', desc: '出手更快更准' }],
+      first_task: { title: '第一桶金', goal: '今天之内囤下第一批够吃一年的物资', reward: '体质 +3，安全屋图纸' },
+      base: { name: '顶楼的家' },
+      enemies: [
+        { name: '周倩', role: '前女友', grudge: '上一世笑着把你推出门外', tier: 1 },
+        { name: '刘凯', role: '同事', grudge: '抢走你最后一箱罐头，还踩了你一脚', tier: 1 },
+        { name: '赵坤', role: '保安队长', grudge: '带人砸了你的门，把你的存粮分给手下', tier: 2 },
+        { name: '秦岳', role: '幕后的人', grudge: '上一世他的人清空了整座城的仓库', tier: 3 },
+      ],
+      doom: { name: '全球冰封', timeline: [{ day: 7, event: '寒潮降临，气温骤降到零下四十度' }, { day: 9, event: '全城断电断水' }, { day: 15, event: '第一批人开始抢粮' }, { day: 30, event: '零下七十度，变异兽出没' }] },
+    },
+  };
+}
+
 function mockWorld(m) {
+  if (m && m.shuang) return mockShuangWorld(m);
   const seed = m && m.seed ? String(m.seed) : '一句世界观';
   const n = hash(seed) % 7;
   const title = clip(seed, 10) + '·' + ['纪元', '残卷', '秘史', '长夜', '边境', '旧约', '回响'][n];
@@ -600,6 +660,20 @@ function mockItemsInfo(m) {
 function mockStory(m) {
   const action = m && m.action ? String(m.action) : '四下看看';
   const turn = m && Number.isSafeInteger(m.turn) ? m.turn : 1;
+  if (m && m.shuang) {
+    return {
+      narration: [
+        '你决定' + action + '。第' + turn + '集，动作干脆，没有一句废话。',
+        '刘凯靠在门框上笑：「就你？省省吧。」',
+        '你没理他，抬手一挥，整排货架上的东西凭空消失。',
+        '【叮！收纳成功：压缩饼干 ×' + (turn * 100) + ' 箱】\n【力量 +' + (2 + (turn % 3)) + '，体质 +2】',
+        '刘凯的笑僵在脸上，烟掉在了鞋上。「你……你怎么做到的？」',
+        '旁边的保安咽了口唾沫：「哥，刚才是我嘴贱。」',
+        '【系统：新任务「立威」已发布，奖励：敏捷 +3】',
+        '手机又震了一下。是周倩：「我在你家楼下，开门。」',
+      ].join('\n\n'),
+    };
+  }
   return {
     narration: [
       `你决定${action}。雾从港口那边漫过来，钟声隔着水面传到耳边，一下，又一下。第${turn}回合，你把旧铜灯往身前提了提，灯光照出脚下湿滑的石阶。`,
@@ -613,6 +687,25 @@ function mockStory(m) {
 function mockLedger(m) {
   const out = mockTurn(m);
   delete out.narration;
+  if (m && m.shuang) {
+    const turn = m && Number.isSafeInteger(m.turn) ? m.turn : 1;
+    const beats = ['loot', 'faceslap', 'crush', 'levelup'];
+    out.sys = {
+      beat: beats[turn % beats.length], thrill: 1 + (turn % 3),
+      crowd: '哥，刚才是我嘴贱。', hook: '周倩找上门来', title: '一挥手搬空货架',
+      attrs: { 力量: 2 + (turn % 3), 体质: 2 }, points: 50,
+      level_up: turn % 3 === 0,
+      skills_add: turn === 2 ? [{ name: '寒冰抗性', grade: 'E', desc: '零下四十度也不觉得冷' }] : [],
+      tasks_add: turn % 2 === 1 ? [{ title: '立威', goal: '让小区里的人知道你不好惹', reward: '敏捷 +3' }] : [],
+      tasks_done: turn % 2 === 0 ? ['立威'] : (turn === 1 ? ['第一桶金'] : []),
+      enemy_hits: turn % 2 === 0 ? [{ name: '刘凯', how: turn >= 4 ? '清算' : '打脸', note: '烟掉在鞋上，当场改口' }] : [],
+      slights: [], allies_add: turn === 3 ? [{ name: '林小满', role: '退伍护士' }] : [],
+      stock: [{ name: '压缩饼干', qty: (turn * 100) + ' 箱' }, { name: '矿泉水', qty: (turn * 2) + ' 吨' }],
+      base: turn === 2 ? { name: '顶楼安全屋', level_up: true, facilities_add: ['合金防爆门'] } : {},
+      title_add: turn === 4 ? '囤货狂人' : '',
+      choices: [{ tone: '狠', text: '开门，当着全楼的面让她滚' }, { tone: '阴', text: '装作不在家，看她演给谁看' }, { tone: '稳', text: '不理她，继续去仓储超市扫货' }],
+    };
+  }
   out.chapter = { beats_done: [], chapter_end: !!(m && m.chapterEnd) };
   return out;
 }

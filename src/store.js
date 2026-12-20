@@ -325,6 +325,7 @@ function listWorlds(dataDir) {
         ? clipChars(state.clock.period, 6) : '',
       awaitingRebirth: !!state.awaitingRebirth,
       adultMode: state.adultMode === true, // 成人模式世界：首页卡片标 18+
+      shuang: !!(state.shuang && state.shuang.v === 1), // 爽剧模式世界：首页卡片标「爽剧」
       excerpt: worldExcerpt(state),
     });
   }
