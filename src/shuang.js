@@ -720,6 +720,28 @@ function buildWorldMessages(seed, input) {
   ];
 }
 
+// 建世界输出的修补（原地改 parsed）：apex 缺了给一个默认的；bible 被摊平在顶层（有 start / npcs）就收回去。
+// 返回 true 表示现在有可用的 bible（带开场戏）。
+function repairWorldOutput(parsed) {
+  if (!isObj(parsed)) return false;
+  if (!isObj(parsed.bible) && isObj(parsed.start) && Array.isArray(parsed.npcs)) {
+    const bible = {};
+    for (const k of ['title', 'tone', 'rules', 'places', 'factions', 'npcs', 'start', 'prologue', 'eventThemes']) {
+      if (parsed[k] !== undefined) bible[k] = parsed[k];
+    }
+    parsed.bible = bible;
+  }
+  if (!isObj(parsed.apex)) parsed.apex = { title: '末世之主', hint: '活到最后，站到最高处', condition: { attrs: { 声望: 30 } } };
+  // shuang 段被写进了 bible 里面：提出来。
+  if (!isObj(parsed.shuang) && isObj(parsed.bible) && isObj(parsed.bible.shuang)) {
+    parsed.shuang = parsed.bible.shuang;
+    delete parsed.bible.shuang;
+  }
+  if (!isObj(parsed.hero) && isObj(parsed.bible) && isObj(parsed.bible.hero)) parsed.hero = parsed.bible.hero;
+  const b = parsed.bible;
+  return isObj(b) && isObj(b.start) && typeof b.start.situation === 'string' && b.start.situation.trim().length > 20;
+}
+
 // ---- 提示词：隐藏大纲 ----
 
 const OUTLINE_NOTE = [
@@ -966,6 +988,7 @@ function ledgerPanel(state) {
 const SUGGEST_NOTE = '这是「末世 + 系统」的爽剧：三条建议分别是「狠」（正面硬刚、当场立威）、「阴」（扮猪吃虎、设局借刀）、「稳」（囤货、升级、建设、收人），都要让主角占便宜，贴着眼下的局面。';
 
 module.exports = {
+  repairWorldOutput,
   chapterReport,
   tropesOf, GENERIC_TROPES,
   ATTRS, ATTR_START, GRADES, BEATS, BEAT_KEYS, HOOKS, OPENERS,

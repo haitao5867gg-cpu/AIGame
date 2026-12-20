@@ -233,6 +233,24 @@ test('开局预设：前端和后端一致，每个都有名场面素材', () =>
   assert.ok(shuang.tropesOf({ opener: 'custom' }).length >= 5);
 });
 
+test('建世界输出修补：漏了 apex 补默认，bible 摊平在顶层收回去，shuang 写进 bible 里提出来', () => {
+  const sit = '上一世你被推出门外冻死。再睁眼，回到七天前。【叮！系统绑定成功】';
+  const a = { bible: { title: 't', start: { situation: sit } }, shuang: {} };
+  assert.equal(shuang.repairWorldOutput(a), true);
+  assert.ok(a.apex.condition.attrs);
+  const b = { title: 't', npcs: [], start: { situation: sit }, apex: { title: 'x' } };
+  assert.equal(shuang.repairWorldOutput(b), true);
+  assert.equal(b.bible.title, 't');
+  assert.equal(b.apex.title, 'x');
+  const c = { bible: { start: { situation: sit }, shuang: { system: { name: 's' } }, hero: { name: '陆沉' } } };
+  assert.equal(shuang.repairWorldOutput(c), true);
+  assert.equal(c.shuang.system.name, 's');
+  assert.equal(c.bible.shuang, undefined);
+  assert.equal(c.hero.name, '陆沉');
+  assert.equal(shuang.repairWorldOutput({ shuang: {} }), false);
+  assert.equal(shuang.repairWorldOutput(null), false);
+});
+
 test('JSON 解析：字符串里的裸换行和多余逗号能修好', () => {
   assert.deepEqual(prompts.parseJson('{"a":"第一行\n【叮！】","b":[1,2,],}'), { a: '第一行\n【叮！】', b: [1, 2] });
   assert.deepEqual(prompts.parseJson('{"a":"带\\"引号\\"的"}'), { a: '带"引号"的' });
