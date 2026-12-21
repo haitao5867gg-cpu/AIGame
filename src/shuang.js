@@ -660,7 +660,15 @@ function applyLedger(prev, raw, ctx) {
   }
   const beatCounts = Object.assign({}, isObj(dir.beatCounts) ? dir.beatCounts : {});
   if (beat) beatCounts[beat] = int(beatCounts[beat], 0) + 1;
+  // 这一集结尾的现场（记账照正文抄）：下一集从这里接，防止人和东西凭空出现、主角瞬移。
+  const stRaw = isObj(r.stage) ? r.stage : {};
+  const stage = {
+    where: str(stRaw.where, 20),
+    who: (Array.isArray(stRaw.who) ? stRaw.who : []).map((x) => str(x, 12)).filter(Boolean).slice(0, 6),
+    doing: str(stRaw.doing, 40),
+  };
   sh.director = {
+    stage: (stage.where || stage.who.length || stage.doing) ? stage : null,
     beatCounts,
     loose,
     enemySince: gains.enemies.length ? 0 : int(dir.enemySince, 0) + 1,
@@ -957,6 +965,12 @@ function isQuietAction(action) {
   return QUIET_RE.test(String(action == null ? '' : action));
 }
 
+// 读者这一集是在闷头发育（囤货、升级、建设、练级、开箱）：这类集容易写成主角一个人对着系统提示，旁人反应最淡。
+const BUILD_RE = /囤|扫货|收纳|升级|加固|改造|扩建|建(?:造|设|起|个|一)|修(?:好|墙|门|车)|练(?:级|功|手)|刷(?:级|怪)|开(?:箱|宝箱)|抽奖|清点|整理|布置|加点|种(?:菜|地|田)|招(?:人|募)|发育/;
+function isBuildAction(action) {
+  return BUILD_RE.test(String(action == null ? '' : action));
+}
+
 // 导演：这一集的节拍。返回 { panel, enemies, doom, beats:[…], ending }，由 prompts.buildWriterMessages 拼进任务书。
 // ctx = { nextTurn, chapterTurn, timeSkip }
 function directorBrief(state, ctx) {
@@ -976,6 +990,12 @@ function directorBrief(state, ctx) {
   // 读者想歇着：这一集的爽点只在「看别人狼狈」里找，不安排上门的交锋。
   if (quiet) {
     beats.push('读者这一集想歇着、享受或躲清静：就写这个，主角从头到尾不用起身、不用出门。但歇着也要爽——写成「不出门的打脸」：① 主角这边热饭热水、稳如泰山，写两三个让人眼馋的具体细节；② 同一时刻别人的狼狈自己送上门——隔着门、对讲机、监控或群消息，当初笑话他的人先嚣张、道德绑架或哀求；③ 主角不起身就让对方当场破防：一句话回绝、往群里发一张照片、按一下开关（断他的电、锁死门、启动据点的防御），旁人在群里或门外的反应要有具体的一句话；④ 系统发被动收益（签到、据点产出、躺着也涨的经验），带数字。读者是想躲起来的：写他躲得干净利落，找他的人扑了空、互相猜忌、当众出丑，主角在暗处看着，还顺手捞到点好处。不许把这一集写成主角出门交锋；真要动手的麻烦只出现在最后两三句的钩子里。');
+  }
+
+  // 发育的集：点名安排一个见证者（同伴优先，没有同伴就用邻居、路人、对头的眼线）。
+  if (!quiet && !c.timeSkip && isBuildAction(c.action)) {
+    const ally = sh.allies.length ? sh.allies[turn % sh.allies.length].name : '';
+    beats.push('这一集读者在发育。别写成主角一个人对着系统提示：安排' + (ally ? '【' + ally + '】或一个外人（邻居、路人、对头派来盯梢的）' : '一个外人（邻居、路人、送货的、对头派来盯梢的）') + '全程在旁边看着——先是不信或看笑话，亲眼看到成果后说出一句具体的话（眼馋、改口、倒吸凉气、转身就去报信）；新到手的东西当着他的面用一次。');
   }
 
   // 开局三集的固定节拍：受辱在开场戏里已经写过，从第一集起就是扬。
@@ -1129,10 +1149,12 @@ function directorBrief(state, ctx) {
   const lastChars = int(dir.lastChars, 0);
   const lengthNote = lastChars > 1150 ? '上一集写了 ' + lastChars + ' 字，超了很多。这一集写到 600 字左右就接钩子收住，绝不超过 750 字。' : '';
 
+  const stg = isObj(dir.stage) ? dir.stage : null;
+  const stageNote = stg ? '上一集结尾的现场（这一集从这里接起，人不会凭空换地方，不在场的人要出现得先写他怎么来的）：' + [stg.where ? '主角在' + stg.where : '', (Array.isArray(stg.who) && stg.who.length) ? '在场的有' + stg.who.join('、') : '', stg.doing ? '手上的事：' + stg.doing : ''].filter(Boolean).join('；') : '';
   const looseList = (Array.isArray(dir.loose) ? dir.loose : []).filter((x) => typeof x === 'string' && x);
   const looseNote = looseList.length ? '上一集没交代清楚的地方（这一集顺手用一两句圆上，不用展开）：' + looseList.join('；') : '';
 
-  return { panel: panelText(sh), enemies: enemiesText(sh), doom, beats, ending, tropes: tropesText(sh), must, lengthNote, looseNote, doomForced: !!(forceDoom && next) };
+  return { panel: panelText(sh), enemies: enemiesText(sh), doom, beats, ending, tropes: tropesText(sh), must, lengthNote, looseNote, stageNote, doomForced: !!(forceDoom && next) };
 }
 
 // ---- 提示词：分镜（写正文前的一小步，快速模型） ----
@@ -1169,6 +1191,7 @@ function ledgerRules(state) {
     ' "thrill":0~3（爽的程度，按正文里当场落地的结果评，不按气氛评：0 = 只有对话、铺垫、对峙、放狠话，没有结果；1 = 有点小收获或占了点口头便宜；2 = 当场落地的打脸、碾压、升级或一次大丰收，并且写了旁人的反应；3 = 大爽点——清算了名单上的人、连升带爆、全场震住。主角只是知道了内情、看穿了对方、提前有了准备，而对方还没付出代价的，最多评 1），',
     ' "crowd":"主角出手之后，旁人或对头被镇住、改口、求饶的那一句话，必须是正文里引号内的一句台词，照抄原话，≤30 字（不是主角说的话，不是旁白，也不是对头挨打之前的嘲讽）；没有就空",',
     ' "hook":"正文结尾留下的钩子，一句话 ≤30 字",',
+    ' "stage":{"where":"正文结尾时主角在哪（≤16 字）","who":["结尾时还在场的人，照正文里的名字"],"doing":"结尾时主角手上正在做的事或手里拿着的东西（≤30 字）"}（照正文最后一个场面写，下一集要从这里接）,',
     ' "loose_ends":["≤30 字"]（正文里没交代清楚、读者会觉得不对劲的地方，最多 2 条，没有就空数组：东西拿了没付钱也没说怎么结、人或车凭空出现、和【已经定下的事】或面板对不上、时间地点跳了没说明。只挑真的硬伤，别吹毛求疵），',
     ' "title":"给这一集起个短剧式的标题，≤12 字，点出这一集最爽的那一下（如「一铲子镇住全楼」「前女友跪了」），不带「第几集」",',
     ' "panel":{"level":' + sh.level + ',"exp":' + sh.exp + ',"attrs":{' + ATTRS.map((a) => '"' + a + '":' + sh.attrs[a]).join(',') + '},"points":' + sh.points + '}（正文结束时系统面板的最新数值：等级、这一级已有的经验、四项属性、' + sh.system.currency + '。正文里系统提示写了新值的照抄新值——比如【敏捷 +4：10→14】就把敏捷写成 14，花掉或赚到' + sh.system.currency + '就写剩下的数；正文没提到的项照抄这里的原值。主角自己把点数加到属性上也算），',
@@ -1202,6 +1225,7 @@ function ledgerPanel(state) {
 const SUGGEST_NOTE = '这是「末世 + 系统」的爽剧：三条建议分别是「狠」（正面硬刚、当场立威）、「阴」（扮猪吃虎、设局借刀）、「稳」（囤货、升级、建设、收人），都要让主角占便宜，贴着眼下的局面。';
 
 module.exports = {
+  isBuildAction,
   sceneForTurn,
   doomDone,
   isQuietAction,
