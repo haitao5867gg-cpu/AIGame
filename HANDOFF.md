@@ -1,7 +1,7 @@
 # 无限世界（AIGame）交接文档
 
 > 写给接手的主脑（Claude / Codex 等）。代码结构见 `docs/ARCHITECTURE.md`；本文件讲背景、规则、部署、工作方式和进度。
-> 线上运行代码版本：`f63983f`（2026-12-20，爽剧模式第六批）。本次完整续接说明见 [`docs/CLAUDE_HANDOFF.md`](docs/CLAUDE_HANDOFF.md)，爽剧模式见 [`docs/SHUANG_MODE.md`](docs/SHUANG_MODE.md)。仓库后续纯文档提交不表示服务已重启。
+> 线上运行代码版本：`2c4e2bc`（2026-12-21，爽剧模式第七批）。本次完整续接说明见 [`docs/CLAUDE_HANDOFF.md`](docs/CLAUDE_HANDOFF.md)，爽剧模式见 [`docs/SHUANG_MODE.md`](docs/SHUANG_MODE.md)。仓库后续纯文档提交不表示服务已重启。
 > 机器细节、最新朋友链接和发布回执在 Mac 的 `reports/HANDOFF-private.md`（不入库）。
 
 ## 1. 项目是什么
