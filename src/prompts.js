@@ -1336,6 +1336,7 @@ function buildShuangWriterMessages(state, ctx) {
   const facts = splitFacts(s.facts, visible);
   // 已经在正文里定下的事（最近的十来条）：点出来，别写矛盾了。
   if (facts.seen.length) two.push('已经定下的事（前情里写过，不要写出矛盾）：' + facts.seen.slice(-10).join('；'));
+  if (brief.stageNote) two.push(brief.stageNote);
   if (brief.looseNote) two.push(brief.looseNote);
   if (facts.unseen.length) two.push('背景设定（读者还不知道，第一次写进正文时要让主角当场得知或想起）：' + facts.unseen.join('；'));
   if (Array.isArray(b.rules) && b.rules.length) two.push('世界规则：' + b.rules.join('；'));

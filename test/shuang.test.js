@@ -255,6 +255,23 @@ test('换章时跳到下一个灾变节点（已改为上面的做法）', () =>
   assert.ok(!b.beats.some((x) => x.includes('把时间跳到')));
 });
 
+test('结尾的现场下一集照着接；发育的集点名安排见证者', () => {
+  const sh = fresh();
+  const a = shuang.applyLedger(sh, { stage: { where: '城北冷库后巷', who: ['老陈', '苏瑶', ''], doing: '刚把十吨冻肉收进仓库' } }, { turn: 3 });
+  assert.deepEqual(a.shuang.director.stage.who, ['老陈', '苏瑶']);
+  const b = shuang.directorBrief({ shuang: a.shuang, turn: 3, clock: { day: 1 } }, { nextTurn: 4, action: '回家' });
+  assert.ok(b.stageNote.includes('主角在城北冷库后巷') && b.stageNote.includes('在场的有老陈、苏瑶'));
+  assert.equal(shuang.applyLedger(sh, {}, { turn: 3 }).shuang.director.stage, null);
+  assert.equal(JSON.stringify(shuang.publicShuang({ shuang: a.shuang, clock: { day: 1 } })).includes('城北冷库后巷'), false);
+  // 见证者
+  assert.equal(shuang.isBuildAction('先把安全屋加固，再清点仓库'), true);
+  assert.equal(shuang.isBuildAction('下楼把赵磊按在玻璃渣里'), false);
+  a.shuang.allies.push({ name: '林小满', role: '护士', turn: 2 });
+  const w = shuang.directorBrief({ shuang: a.shuang, turn: 3, clock: { day: 1 } }, { nextTurn: 4, action: '把安全屋升级到二级' });
+  assert.ok(w.beats.some((x) => x.includes('这一集读者在发育') && x.includes('【林小满】')));
+  assert.ok(!b.beats.some((x) => x.includes('这一集读者在发育')));
+});
+
 test('上一集的尾巴：记账挑出来，下一集提醒圆上，只留一集', () => {
   const sh = fresh();
   const a = shuang.applyLedger(sh, { loose_ends: ['货拿走了，钱还没说怎么结', '', '三辆货车是谁的没交代', '多的不要'] }, { turn: 1 });
